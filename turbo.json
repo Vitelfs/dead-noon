@@ -1,0 +1,19 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "globalPassThroughEnv": [
+    "HOST",
+    "PORT",
+    "WEB_ROOT",
+    "SIMULATED_LATENCY_MS",
+    "API_*",
+    "DATABASE_URL",
+    "INTERNAL_SECRET",
+    "TRUST_PROXY_HOPS"
+  ],
+  "tasks": {
+    "dev": { "cache": false, "persistent": true },
+    "build": { "outputs": ["dist/**"], "env": ["VITE_*"] },
+    "typecheck": {},
+    "test": { "cache": false }
+  }
+}

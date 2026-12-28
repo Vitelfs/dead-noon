@@ -1,0 +1,23 @@
+{
+  "name": "@dead-noon/protocol",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./state": "./src/state.ts",
+    "./ticket": "./src/ticket.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "6.0.3"
+  },
+  "dependencies": {
+    "@colyseus/schema": "^5.0.53",
+    "@dead-noon/shared-types": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

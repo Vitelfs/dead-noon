@@ -1,0 +1,6 @@
+dist
+pnpm-lock.yaml
+test-results
+playwright-report
+.turbo
+apps/api/src/generated

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.turbo/
+test-results/
+playwright-report/
+*.local
+.env
+*.log
+apps/api/src/generated/

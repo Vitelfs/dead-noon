@@ -1,0 +1,121 @@
+@import 'tailwindcss';
+@source '../../../packages/ui/src';
+
+@theme {
+  --color-ink: #1b120d;
+  --color-bone: #f0e2c2;
+  --color-brass: #e0ab48;
+  --color-blood: #a32b18;
+  --color-ember: #c23a20;
+  --font-display: 'Rye', serif;
+  --font-sans: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+}
+
+/* Everything is measured in rem, so short windows shrink the interface instead of cutting it. */
+html {
+  font-size: clamp(0.7rem, 2.05dvh, max(1rem, min(1.5dvh, 1vw)));
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(240 226 194 / 0.35) transparent;
+}
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--color-ink);
+  color: var(--color-bone);
+  font-family: var(--font-sans);
+  font-size: 1.125rem;
+}
+button {
+  cursor: pointer;
+}
+::selection {
+  background: var(--color-blood);
+  color: var(--color-bone);
+}
+
+/* Text sits directly on the scene, so it carries its own contrast. */
+.on-scene {
+  text-shadow:
+    0 1px 2px rgb(27 18 13 / 0.9),
+    0 0 14px rgb(27 18 13 / 0.55);
+}
+
+.letterbox::before,
+.letterbox::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  height: 9dvh;
+  background: #0d0806;
+  animation: bar 0.5s ease-out both;
+}
+.letterbox::before {
+  top: 0;
+}
+.letterbox::after {
+  bottom: 0;
+  --from: 100%;
+}
+@keyframes bar {
+  from {
+    transform: translateY(var(--from, -100%));
+  }
+}
+
+.stamp {
+  animation: stamp 0.28s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+.feedback {
+  animation: feedback 0.9s ease-out both;
+}
+@keyframes feedback {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  12%,
+  60% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.crosshair i {
+  position: absolute;
+  background: var(--color-bone);
+  box-shadow: 0 0 0 1px rgb(27 18 13 / 0.85);
+}
+/* Fades while the hand still shakes, and turns solid when the shot goes where it points. */
+.crosshair[data-settled='false'] i {
+  opacity: 0.6;
+}
+.crosshair[data-state='DRAWING'] i {
+  background: var(--color-brass);
+}
+.crosshair[data-state='RELOADING'] i {
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stamp,
+  .letterbox::before,
+  .letterbox::after {
+    animation-duration: 0.01ms;
+  }
+}

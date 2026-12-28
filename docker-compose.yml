@@ -1,0 +1,52 @@
+# Publishing only. In development the API uses the PostgreSQL named in .env.
+services:
+  db:
+    profiles: [full]
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: deadnoon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-deadnoon}
+      POSTGRES_DB: deadnoon
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U deadnoon']
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # The whole game in containers: docker compose --profile full up -d --build
+  migrate:
+    profiles: [full]
+    build: { context: ., target: migrate }
+    environment: &database
+      DATABASE_URL: postgresql://deadnoon:${POSTGRES_PASSWORD:-deadnoon}@db:5432/deadnoon
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    profiles: [full]
+    build: { context: ., target: api }
+    environment:
+      <<: *database
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-}
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  game:
+    profiles: [full]
+    build: { context: ., target: game }
+    environment:
+      API_URL: http://api:3101
+      INTERNAL_SECRET: ${INTERNAL_SECRET:-}
+    ports:
+      - '${PORT:-2567}:2567'
+    depends_on:
+      api: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  db:

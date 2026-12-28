@@ -1,0 +1,119 @@
+# Dead Noon
+
+Duelo multiplayer de faroeste no navegador. Dois pistoleiros, frente a frente: espere o sino, saque, mire e dispare. Quem saca antes do sinal perde a rodada; quem atira com a mira tremendo costuma errar.
+
+Os tiros arrancam braços, estouram cabeças e derrubam a arma de quem é atingido no braço que atira. O sangue e o desmembramento podem ser desligados em Configurações.
+
+## Rodar
+
+Requer Node 22 ou mais novo, pnpm 12 e um PostgreSQL.
+
+```sh
+pnpm install
+pnpm db:migrate
+pnpm dev
+```
+
+Antes da primeira vez, crie os bancos e copie `.env.example` para `.env` com a sua `DATABASE_URL`:
+
+```sql
+CREATE ROLE deadnoon LOGIN PASSWORD '...';
+CREATE DATABASE deadnoon OWNER deadnoon;
+CREATE DATABASE deadnoon_test OWNER deadnoon; -- usado só pelos testes
+```
+
+Abra http://localhost:5173. O servidor de duelos (porta 2567) e a API de contas (porta 3101) sobem junto. Rode `pnpm db:migrate` de novo apenas quando houver migrações novas. Sem o banco, treinamento e salas por código continuam funcionando como convidado; contas, ranking e duelos ranqueados não.
+
+Para jogar na rede local, abra `http://IP-DO-PC:5173` no outro computador e libere as portas 5173 e 2567 no firewall. Para testar o online sozinho, crie uma sala e abra o link do convite em outra janela.
+
+## Controles
+
+| Ação          | Padrão                            |
+| ------------- | --------------------------------- |
+| Sacar         | Espaço                            |
+| Mirar         | Mouse                             |
+| Disparar      | Botão esquerdo                    |
+| Firmar a mira | Botão direito (consome fôlego)    |
+| Recarregar    | R                                 |
+| Provocar      | T (fora do combate)               |
+| Finalizar     | F                                 |
+| Pular a intro | Enter                             |
+| Configurações | Esc (pausa somente o treinamento) |
+
+Teclas, sensibilidade, qualidade gráfica, tremor de câmera, sangue e volumes ficam em Configurações.
+
+## Personagens
+
+Doze pistoleiros, homens e mulheres, todos com as mesmas regras e hitboxes: Vaqueiro, Vaqueira, Xerife, Batedora, Fora da lei, Soldadera, Andarilho, Viúva, Apostador, Ferreiro, Caçador e Coveiro.
+
+## Ferimentos e finalização
+
+- **Braço da arma:** a arma cai e o duelista não atira mais naquela rodada.
+- **Outro braço:** recarregar fica 60% mais lento.
+- **Cabeça:** morte imediata. **Pernas** só se soltam no tiro fatal.
+- **Finalização:** quem derruba o adversário na rodada decisiva tem 5 segundos para apertar F. Também vale durante o tiroteio contra quem perdeu a arma. Não há finalização se a cabeça já se foi ou se a rodada terminou por saque antecipado.
+
+## Modos
+
+| Modo        | Como funciona                                                       |
+| ----------- | ------------------------------------------------------------------- |
+| Ranqueado   | Fila pública entre contas, melhor de cinco, vale pontos no ranking  |
+| Duelo       | Sala aberta por um jogador, melhor de cinco, com escolha de cenário |
+| Procurado   | Quem vence fica e enfrenta o próximo da fila. Até 8, melhor de três |
+| Torneio     | Eliminatória de 2 a 8 participantes, melhor de três                 |
+| Treinamento | Contra o computador, sem conexão                                    |
+
+Em Procurado e Torneio, quem espera assiste ao duelo.
+
+Duelo, Procurado e Torneio são criados em **Jogar → Salas**, onde também aparecem as salas abertas. Uma sala pode ser pública ou privada: a privada fica na lista com um cadeado e pede senha, inclusive para quem chega pelo link do convite.
+
+A reputação é ganha em duelos entre duas contas e só libera itens visuais: chapéus, roupas, máscaras, acabamentos, comemorações, finalizações e títulos. Nada comprado ou desbloqueado muda o combate.
+
+## Comandos
+
+| Comando           | O que faz                                                      |
+| ----------------- | -------------------------------------------------------------- |
+| `pnpm db:migrate` | Aplica as migrações no banco do `.env`                         |
+| `pnpm dev`        | Cliente, servidor e API com recarga automática                 |
+| `pnpm test`       | Regras, apresentação, servidor e API (usa o banco local)       |
+| `pnpm test:e2e`   | Fluxo completo com navegadores reais; rode `pnpm test` antes   |
+| `pnpm balance`    | Simula milhares de duelos e mostra o equilíbrio entre as armas |
+| `pnpm precision`  | Mede quantos tiros vão para onde a mira aponta                 |
+| `pnpm typecheck`  | TypeScript em todos os pacotes                                 |
+| `pnpm lint`       | ESLint                                                         |
+| `pnpm build`      | Build de produção                                              |
+| `pnpm start`      | Sobe o build completo em http://localhost:2567                 |
+
+`PW_CHANNEL=msedge pnpm test:e2e` usa o Edge. `SIMULATED_LATENCY_MS=80` no servidor atrasa tudo o que ele envia, para sentir o jogo em uma conexão ruim.
+
+## Publicar
+
+Crie um `.env` a partir de `.env.example` com `INTERNAL_SECRET` (32 caracteres ou mais) e `POSTGRES_PASSWORD`, e então:
+
+```sh
+docker compose --profile full up -d --build
+```
+
+Isso sobe banco, migrações, API e jogo. Só a porta 2567 fica exposta: a página, os duelos e `/api` saem dela.
+
+Sem Docker: aplique as migrações com `DATABASE_URL` definido, rode `pnpm build` e depois `NODE_ENV=production pnpm start` com as variáveis de `.env.example`. Coloque um proxy HTTPS com suporte a WebSocket na frente e ajuste `TRUST_PROXY_HOPS` para 2. A página e a API precisam ficar no mesmo domínio, por causa do cookie de sessão. As salas vivem na memória do processo, então use uma única instância até adicionar Redis.
+
+## Estrutura
+
+```
+apps/web            Cliente: React para a interface, Three.js para o jogo
+apps/game-server    Servidor autoritativo (Colyseus): duelos, fila, Procurado e torneio
+apps/api            Contas, estatísticas, histórico e ranking (NestJS, Prisma, PostgreSQL)
+packages/game-core  Regras puras: combate, estados, hitboxes, armas, bot
+packages/protocol   Mensagens validadas e estado sincronizado
+packages/shared-types, ui, config
+docs/               Decisões técnicas e guia de assets
+```
+
+As decisões de rede, combate e renderização estão em [docs/architecture.md](docs/architecture.md). Para trocar a arte procedural por modelos, veja [docs/assets.md](docs/assets.md).
+
+## Situação
+
+- Prontas: fases 1 a 6 (fundação, combate, multiplayer, experiência visual, contas e progressão).
+- Fora por enquanto: 2v2. O motor, as câmeras e as arenas supõem exatamente dois duelistas; o modo pede um projeto próprio.
+- Fora por enquanto: recuperação de senha. As contas não têm e-mail, então uma senha esquecida não pode ser redefinida pelo jogo.

@@ -1,0 +1,83 @@
+# Decisões técnicas
+
+## Uma regra, dois lugares
+
+`MatchEngine`, em `game-core`, contém a partida inteira e não conhece rede, relógio nem renderização: recebe intenções e um instante. O servidor a executa como autoridade. O treinamento executa a mesma classe na página, contra o bot. O cliente online usa as mesmas funções de `fighter.ts` para prever a própria arma, e adota o estado do servidor assim que ele confirma a última ação enviada (`lastSeq`).
+
+O ESLint impede que `game-core` importe Three.js, React, Colyseus ou APIs do navegador.
+
+## Sinal do duelo
+
+Depois de 3, 2, 1 há um silêncio aleatório de 0,5 a 2,2 s até o sino. Sem ele, bastaria cronometrar a contagem e o tempo de reação não significaria nada. Os limites são `suspenseMinMs` e `suspenseMaxMs` em `rules.ts`; com zero nos dois, o sinal volta a coincidir com o fim da contagem.
+
+O instante do sinal só é enviado aos clientes 250 ms antes. É tempo de sobra para sincronizar e agendar o som no relógio de áudio, e pouco para um cliente alterado se aproveitar.
+
+## Tempo e latência
+
+- O cliente estima o relógio do servidor pela troca `CLOCK`, usando a resposta mais rápida entre as últimas.
+- O servidor mede a latência por conta própria (`PROBE`). Nenhum timestamp do cliente é aceito como instante de uma ação.
+- Uma ação vale no instante de chegada menos metade do RTT mediano, com teto de 100 ms, e nunca antes da ação anterior do mesmo jogador.
+- Saque que, compensado, cai antes do sinal é saque antecipado. Há tolerância igual ao jitter medido, até 30 ms.
+- Um tiro letal espera 130 ms por um tiro adversário ainda em trânsito. Se os dois forem letais com até 35 ms de diferença, a rodada se repete; acima disso, vale o mais cedo.
+- Três rodadas seguidas sem vencedor encerram a partida pelo placar.
+
+Limite conhecido: um cliente que atrasa de propósito todas as respostas `PROBE` ganha até 100 ms de crédito. Macros e mira automática também não são detectadas.
+
+## Mira
+
+A direção real do tiro é a mira pedida, mais oscilação e recuo, mais uma dispersão pequena sorteada no servidor. Oscilação e recuo são funções fechadas do tempo, então cliente e servidor calculam o mesmo valor sem trocar mensagens. O preço é que um cliente alterado conhece a oscilação; a dispersão ele não conhece.
+
+Com o ponteiro parado no alvo, `pnpm precision` mostra a chance de acerto conforme o tempo desde o saque. Atirar no susto deve ser arriscado; meio segundo de calma deve bastar para o que o jogador apontou. Rode-o junto com `pnpm balance` ao mexer em oscilação ou dispersão.
+
+No início de cada rodada a mira aparece em um canto sorteado, sempre à mesma distância do adversário e igual para os dois (`startingAim`). A pressa aparece como dispersão, no tamanho da cruz, e quase não faz a mira tremer: um alvo que foge do mouse parece defeito, uma cruz aberta se entende.
+
+O cliente pede ao navegador o movimento bruto do mouse, sem a aceleração do sistema. Quando ele não oferece isso, usa o movimento comum.
+
+O raio parte da posição da câmera de combate, e não do cano. Assim, o que está sob a mira é o que será atingido. O cano serve só para o clarão e o traçado.
+
+## Desconexão
+
+O assento fica reservado por 20 s, inclusive se a página for recarregada. Durante a contagem a rodada espera; durante o tiroteio ela continua, para que puxar o cabo não salve ninguém. Depois do prazo, é derrota por abandono.
+
+## Proteções
+
+Validação de todas as mensagens com Zod, números de sequência contra repetição, limite de frequência por tipo de mensagem, limite de velocidade de giro da mira, desconexão por excesso e tamanho máximo de 4 KB por mensagem.
+
+## Ferimentos e finalização
+
+Desmembrar é regra, não efeito: `engine.ts` decide qual parte se solta e envia em `hit.severed`; o cliente só desenha. Um duelista desarmado continua no jogo, e tiros que ele disparou antes de perder o braço ainda valem. Se os dois ficam desarmados, vence quem tem mais vida.
+
+Cada finalização tem duração e instantes de tiro em `finishers.ts`. A cena (`FinisherScene.ts`) segue o relógio da partida a partir de `phaseStartedAt`, então os dois jogadores e a plateia veem o mesmo quadro sem mensagens extras.
+
+O personagem é uma malha por parte removível, todas no mesmo esqueleto. Ao soltar uma parte, a pose atual é congelada em geometria comum e entregue a uma física simples (`Gore.ts`). Pedaços somem a cada rodada; manchas ficam até o fim da partida.
+
+## Contas e resultados
+
+- A página fala com a API pela própria origem, em `/api`. O cookie de sessão é `HttpOnly` e `SameSite=Lax`, e o banco guarda apenas o hash do token. As senhas usam scrypt.
+- Para entrar em uma sala, a página pede à API um bilhete assinado e de vida curta. O servidor de jogo confere a assinatura e nunca vê a sessão.
+- Só o servidor de jogo informa resultados, em `/internal/matches`, com um segredo compartilhado. Esse endereço fica fora de `/api` e não é exposto.
+- O ranking usa Elo: K 48 nas dez primeiras partidas ranqueadas, 24 depois.
+- Reputação só é paga em duelos entre duas contas diferentes; estatísticas e histórico registram qualquer duelo online de quem está logado. Duas contas da mesma pessoa ainda podem combinar resultados; não há detecção.
+- Se a API estiver fora do ar, o servidor tenta de novo algumas vezes e depois desiste daquele resultado.
+
+## Lista de salas
+
+`GET /rooms`, no servidor de jogo, devolve as salas criadas por jogadores, sem as ranqueadas. A senha é comparada pelo hash em `onAuth`, antes de ocupar um assento, e não entra nos metadados nem na lista. As tentativas têm um limite por sala, somando todos os visitantes: o preço é que alguém insistente pode atrasar a entrada de um convidado.
+
+## Salas com plateia
+
+`Crowd`, em `game-core`, decide quem duela em seguida, tanto em Procurado quanto no torneio. A sala reaproveita o mesmo `MatchEngine` para cada duelo, e quem espera recebe o estado como espectador.
+
+## Renderização
+
+- A cena vive em um único canvas atrás de todas as rotas. O loop nunca atualiza o React por quadro: a mira é movida direto no DOM, e a interface recebe um objeto novo só quando algo visível muda.
+- Cidade, personagens e armas são malhas únicas coloridas por vértice, com materiais compartilhados. Partículas vêm de um pool fixo; a vegetação é instanciada.
+- Não há modelos externos: `looks.ts` descreve cada personagem, e `head.ts` e `buildCharacter.ts` geram a malha. Os tecidos são padrões cinza em um atlas único, tingidos pela cor do vértice; rugosidade e metal também vêm por vértice, então couro, pano e aço usam um só material. O contorno é a mesma malha inflada e invertida.
+- Respiração, olhar, dedos e balanço dos casacos (`Liveliness.ts`) são somados sobre os clipes depois do `AnimationMixer`, e não alteram as ações de combate.
+- A interface é medida em `rem`, e o tamanho base acompanha a altura da janela. Um teste confere que nenhuma tela principal rola em janelas comuns de computador.
+- O sol fica perpendicular à rua para iluminar os dois duelistas igualmente.
+- Um teste confere se o corpo visível fica dentro das hitboxes em cada pose de combate.
+
+## Versões
+
+TypeScript está em 6.0 porque o `typescript-eslint` ainda não aceita o 7. Prisma está fixo em 7.10.1, igual no cliente, no adaptador e na CLI. A API roda sempre empacotada pelo esbuild, inclusive em desenvolvimento: com `tsx`, o Nest é carregado duas vezes e a injeção de dependências falha.

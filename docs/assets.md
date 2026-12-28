@@ -1,0 +1,25 @@
+# Assets
+
+Toda a arte atual é original e gerada por código: não há modelo, textura ou áudio de terceiros. O manifesto está em `apps/web/src/game/assets/manifest.ts`.
+
+| O quê                    | Onde                                          |
+| ------------------------ | --------------------------------------------- |
+| Personagens e esqueleto  | `game/characters/buildCharacter.ts`, `rig.ts` |
+| Revólveres               | `game/weapons/buildRevolver.ts`               |
+| Poses e animações        | `game/animation/clips.ts`                     |
+| Cenários, objetos e céu  | `game/environment/`                           |
+| Sangue e pedaços         | `game/effects/Gore.ts`                        |
+| Efeitos sonoros e música | `game/audio/AudioSystem.ts`                   |
+
+As animações são poses-chave escritas à mão e convertidas em `AnimationClip`, tocadas por um `AnimationMixer` comum. A direção do braço armado e o recuo são calculados por cima, em `Character.ts`.
+
+## Trocar por modelos baixados
+
+Ainda não existe carregador de GLB; ele deve ser escrito com os arquivos em mãos, porque nomes de bones e escalas variam.
+
+1. Guarde os originais em `assets-source/` e registre autor, origem e licença em `THIRD_PARTY_ASSETS.md`. Confirme que a licença permite redistribuição.
+2. Converta FBX para GLB no Blender, com o personagem virado para +Z, 1,8 m de altura e pés em y = 0.
+3. Separe o corpo em malhas `body`, `head`, `hat`, `gunArm`, `offArm`, `gunLeg` e `offLeg`, todas no mesmo esqueleto; sem isso não há desmembramento.
+4. Carregue com `GLTFLoader` em `characterTemplate`, mantendo a versão procedural como reserva se o arquivo faltar.
+5. Mapeie os bones reais para os nomes de `rig.ts`. Os encaixes `gunHand` e `gunHolster` precisam existir, com a arma apontando para +Z.
+6. Rode `pnpm test`: o teste de apresentação acusa modelos cujo corpo não coincide com as hitboxes.
