@@ -52,17 +52,17 @@ test('two outlaws meet in the same town, use their guns and leave', async ({ bro
   await expect(hud(ana, 'PLAYING')).toBeAttached();
   await expect(hud(bento, 'PLAYING')).toBeAttached();
   await expect(ana.getByTestId('health')).toHaveText('100');
-  await expect(ana.getByTestId('ammo')).toHaveText('6 / 12');
+  await expect(ana.getByTestId('ammo')).toHaveText('60 / 60');
   await expect(ana.getByTestId('bandages')).toHaveText('Sem bandagens');
 
   // The first click takes the mouse; the next ones shoot.
   await ana.mouse.click(500, 300);
   await expect.poll(() => ana.evaluate(() => document.pointerLockElement !== null)).toBe(true);
-  await expect(ana.getByTestId('ammo')).toHaveText('6 / 12');
+  await expect(ana.getByTestId('ammo')).toHaveText('60 / 60');
   await ana.mouse.click(500, 300, { delay: 40 });
-  await expect(ana.getByTestId('ammo')).toHaveText('5 / 12');
+  await expect(ana.getByTestId('ammo')).toHaveText('59 / 60');
   await ana.keyboard.press('KeyR');
-  await expect(ana.getByTestId('ammo')).toHaveText('6 / 11');
+  await expect(ana.getByTestId('ammo')).toHaveText('60 / 59');
 
   // The only gun stays in hand.
   await ana.keyboard.press('KeyX');
@@ -84,6 +84,28 @@ test('two outlaws meet in the same town, use their guns and leave', async ({ bro
   await expect(ana.getByRole('button', { name: 'Treinamento' })).toBeVisible();
   // Alone in the town, the one who stayed wins.
   await expect(bento.getByTestId('outlaw-results')).toBeVisible();
+});
+
+test('one person plays against bots and picks the gun', async ({ browser }) => {
+  const ana = await open(browser, 'Ana', '/outlaw');
+  await ana.getByRole('button', { name: 'Criar sala' }).click();
+  await expect(ana.getByText('adicione um bot')).toBeVisible();
+  const add = ana.getByRole('group', { name: 'Adicionar bot' });
+  await add.getByRole('button', { name: 'Fácil' }).click();
+  await add.getByRole('button', { name: 'Difícil' }).click();
+  await expect(ana.getByText('Bot fácil')).toBeVisible();
+  await expect(ana.getByText('Bot difícil')).toBeVisible();
+  await ana
+    .getByRole('button', { name: /^Tirar/ })
+    .last()
+    .click();
+  await expect(ana.getByRole('button', { name: /^Tirar/ })).toHaveCount(1);
+  await ana.getByRole('button', { name: 'Estou pronto' }).click();
+  await expect(hud(ana, 'COUNTDOWN')).toBeAttached();
+  await ana.keyboard.press('Digit5');
+  await expect(ana.getByTestId('gun')).toHaveText('Rifle de alavanca');
+  await expect(hud(ana, 'PLAYING')).toBeAttached();
+  await expect(ana.getByTestId('ammo')).toHaveText('60 / 60');
 });
 
 test('towns and duels have separate lists', async ({ browser }) => {

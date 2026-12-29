@@ -1,20 +1,30 @@
 import { DEFAULT_COSMETICS } from '@dead-noon/game-core';
-import type { WeaponId } from '@dead-noon/shared-types';
+import type { GunId, WeaponId } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { Character, type CharacterLook } from '../characters/Character.ts';
+import { Gun } from '../outlaw/guns.ts';
 import { Revolver } from '../weapons/buildRevolver.ts';
 
 /** What a thumbnail shows. */
 export type Portrait =
   | { kind: 'bust' | 'head' | 'outfit'; look: CharacterLook }
-  | { kind: 'gun'; weapon: WeaponId; finish: string };
+  | { kind: 'gun'; weapon: WeaponId; finish: string }
+  /** Any gun of the Outlaw mode, all at the same scale. */
+  | { kind: 'arm'; gun: GunId };
 
 /** Height of the centre and height covered, in metres. */
-const FRAMES = { bust: [1.6, 0.6], head: [1.69, 0.5], outfit: [1.1, 1.5], gun: [0, 0.62] } as const;
+const FRAMES = {
+  bust: [1.5, 0.84],
+  head: [1.6, 0.72],
+  outfit: [0.85, 1.6],
+  gun: [0, 0.56],
+  arm: [0, 0.94],
+} as const;
 const SIZE = 224;
 
 function keyOf(p: Portrait): string {
   if (p.kind === 'gun') return `gun/${p.weapon}/${p.finish}`;
+  if (p.kind === 'arm') return `arm/${p.gun}`;
   const { hat, outfit, face } = p.look.cosmetics ?? DEFAULT_COSMETICS;
   return [p.kind, p.look.character, hat, outfit, face].join('/');
 }
@@ -63,8 +73,9 @@ export class Portraits {
     this.#camera.lookAt(0, y, 0);
 
     let subject: THREE.Object3D;
-    if (portrait.kind === 'gun') {
-      const gun = new Revolver(portrait.weapon, portrait.finish);
+    if (portrait.kind === 'gun' || portrait.kind === 'arm') {
+      const gun =
+        portrait.kind === 'gun' ? new Revolver(portrait.weapon, portrait.finish) : new Gun(portrait.gun);
       // In profile, barrel to the right, centred on its own size.
       gun.rotation.set(0, Math.PI / 2, 0);
       gun.updateMatrixWorld(true);

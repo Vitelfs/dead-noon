@@ -2,28 +2,35 @@ import {
   ACT,
   type Actor,
   BUTTON,
+  capacityOf,
   type Command,
   createActor,
+  cooldownOf,
   createWorld,
   doorCentre,
   findTarget,
+  firedLeft,
   gunIn,
   heldGun,
+  isTwin,
   OUTLAW_DT,
   rankOutlaws,
   OUTLAW_RULES as RULES,
   type OutlawMap,
   outlawMap,
   recoilOf,
+  reloadTimeOf,
   reserveOf,
   roundsIn,
   spreadOf,
-  STARTER,
   stepActor,
   type World,
+  zoomOf,
 } from '@dead-noon/game-core';
 import {
+  type BotLevel,
   type CharacterId,
+  GUN_IDS,
   type GunId,
   type OutlawEvent,
   type OutlawMapId,
@@ -46,7 +53,7 @@ import { dynamiteModel, FUSE, lootModel } from './guns.ts';
 import { Nametags } from './Nametags.ts';
 import { ShotEffects } from './ShotEffects.ts';
 import { Town } from './Town.ts';
-import { ViewModel } from './ViewModel.ts';
+import { STRIDE, ViewModel } from './ViewModel.ts';
 
 /** Commands travel in pairs: half the messages, 17 ms more at worst. */
 const TICKS_PER_MESSAGE = 2;
@@ -126,6 +133,13 @@ export class OutlawController {
     this.input = new FpsInput(canvas, settings, lock);
     this.input.onScores = (scores) => useOutlaw.setState({ scores });
     this.input.otherSlot = () => (this.#me.slot ? BUTTON.slot1 : BUTTON.slot2);
+    this.input.pick = (n) => {
+      const choosing = this.playing && (!this.#alive || this.#snapshot?.phase === 'COUNTDOWN');
+      const gun = GUN_IDS[n - 1];
+      if (!choosing || !gun) return false;
+      this.chooseGun(gun);
+      return true;
+    };
     this.#scene.add(this.#effects, this.#tags);
     this.#effects.effects.gore.floor = (x, y, z) => this.#world.floor(x, z, 0.02, y + 0.05);
     this.configure(settings);
@@ -429,10 +443,10 @@ export class OutlawController {
     const muzzle = new THREE.Vector3();
     if (mine) {
       if (!this.#hands) return;
-      this.#hands.muzzle(this.#camera, muzzle);
+      this.#hands.muzzle(this.#camera, muzzle, e.left);
     } else {
-      other?.avatar.fire();
-      if (other) other.avatar.gun.muzzle.getWorldPosition(muzzle);
+      other?.avatar.fire(e.left);
+      if (other) other.avatar.gunOf(e.left).muzzle.getWorldPosition(muzzle);
       else muzzle.copy(from);
       const first = v
         .set(...e.impacts[0]!.at)
@@ -620,12 +634,13 @@ export class OutlawController {
     const me = this.#me;
     if (acts & ACT.shot) {
       const gun = heldGun(me);
-      this.#hands?.fire();
+      const left = firedLeft(me);
+      this.#hands?.fire(left);
       audio.report(gun.id, 0);
-      this.#cycle = { gun: gun.id, left: gun.cooldown * 0.42 };
+      this.#cycle = { gun: gun.id, left: cooldownOf(me) * 0.42 };
       this.#shake = Math.min(1, this.#shake + gun.recoil * 2.2);
       if (this.#hands) {
-        const at = this.#hands.muzzle(this.#camera, new THREE.Vector3());
+        const at = this.#hands.muzzle(this.#camera, new THREE.Vector3(), left);
         this.#effects.muzzle(gun.id, at, this.#camera.getWorldDirection(new THREE.Vector3()), this.#camera);
       }
     }
@@ -783,7 +798,7 @@ export class OutlawController {
     order.forEach((p, i) => {
       const o = this.#others.get(p.id)!;
       const place = Math.ceil(i / 2) * (i % 2 ? -1 : 1);
-      const gun = s.phase === 'ENDED' ? p.gun : STARTER;
+      const gun = s.phase === 'ENDED' ? p.gun : p.loadout;
       Object.assign(o.shown, {
         x: stage.x + place * 0.95,
         y: 0,
@@ -809,7 +824,7 @@ export class OutlawController {
       const sway = Math.sin(this.#time * 0.12);
       camera.position.set(stage.x + sway * 0.8, 1.55, stage.z + 5.6);
       // The table of results takes the left of the screen.
-      camera.lookAt(stage.x - (this.#snapshot?.phase === 'ENDED' ? 1.5 : 0), 1.15, stage.z);
+      camera.lookAt(stage.x - (this.#snapshot?.phase === 'ENDED' ? 1.5 : 0), 0.72, stage.z);
       this.#lens(48, dt);
       return;
     }
@@ -836,10 +851,10 @@ export class OutlawController {
     const at = (key: 'x' | 'y' | 'z' | 'eye') => this.#before[key] + (me[key] - this.#before[key]) * k;
     const pace = me.grounded && !me.roll ? Math.hypot(me.vx, me.vz) : 0;
     const before = this.#stride;
-    this.#stride += pace * 1.55 * dt;
+    this.#stride += pace * STRIDE * dt;
     if (Math.floor(before / Math.PI) !== Math.floor(this.#stride / Math.PI))
       this.#footstep(me, me.crouched ? 0.35 : me.running ? 1 : 0.65, true);
-    this.#bobbing += (Math.min(1, pace / 5) - this.#bobbing) * ease(9, dt);
+    this.#bobbing += (Math.min(1, pace / RULES.move.walk) - this.#bobbing) * ease(9, dt);
     const bob = this.#bobbing * outlaw.headBob * (1 - me.aim * 0.8);
     const shake = cameraShake ? this.#shake * outlaw.shake : 0;
     const noise = (n: number) => Math.sin(this.#time * (31 + n * 7) + n * 2.1) * shake;
@@ -863,8 +878,7 @@ export class OutlawController {
     }
     camera.rotation.z += noise(3) * 0.014 + Math.sin(this.#stride) * 0.003 * bob;
 
-    const { zoom } = heldGun(me);
-    const sights = 1 + (zoom - 1) * me.aim;
+    const sights = 1 + (zoomOf(me) - 1) * me.aim;
     this.#lens(outlaw.fov * sights + me.running * 4, dt);
     // The same movement of the hand covers the same part of the screen with any lens.
     this.input.zoom =
@@ -944,8 +958,11 @@ export class OutlawController {
       stamina.dataset.winded = String(me.winded === 1);
     }
     if (action) {
-      const gun = heldGun(me);
-      const k = me.heal ? 1 - me.heal / RULES.bandage.time : me.reload ? 1 - me.reload / gun.reloadTime : -1;
+      const k = me.heal
+        ? 1 - me.heal / RULES.bandage.time
+        : me.reload
+          ? 1 - me.reload / reloadTimeOf(me)
+          : -1;
       action.style.opacity = shown && k >= 0 ? '1' : '0';
       action.style.setProperty('--k', Math.max(0, k).toFixed(3));
     }
@@ -995,6 +1012,7 @@ export class OutlawController {
       secondsLeft: until(s.phaseEndsAt),
       players: this.#order(s).map((p) => ({
         id: p.id,
+        bot: p.bot,
         name: p.name,
         character: p.character,
         team: p.team,
@@ -1013,6 +1031,10 @@ export class OutlawController {
       health: Math.ceil(me.health),
       gun: gun.id,
       otherGun: gunIn(me, other),
+      twin: isTwin(me),
+      otherTwin: isTwin(me, other),
+      loadout: s.players.find((p) => p.id === this.session.localId)?.loadout ?? gun.id,
+      capacity: capacityOf(me),
       rounds: roundsIn(me, me.slot),
       reserve: reserveOf(me, gun.ammo),
       bandages: me.bandages,
@@ -1048,6 +1070,20 @@ export class OutlawController {
 
   team(team: 1 | 2): void {
     this.session.team(team);
+  }
+
+  /** Gun for the next life, or for this one while nobody can shoot yet. */
+  chooseGun(gun: GunId): void {
+    this.session.gun(gun);
+    this.audio.leather();
+  }
+
+  addBot(level: BotLevel): void {
+    this.session.bot({ level });
+  }
+
+  removeBot(id: string): void {
+    this.session.bot({ remove: id });
   }
 
   dispose(): void {

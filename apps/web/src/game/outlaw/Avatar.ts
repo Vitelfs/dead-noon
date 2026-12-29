@@ -2,7 +2,7 @@ import { GUNS, OUTLAW_RULES } from '@dead-noon/game-core';
 import { type BodyPart, type GunId, type OutlawPlayer, type OutlawTeam, POSE } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { Character } from '../characters/Character.ts';
-import { type BoneName, HIPS_HEIGHT } from '../characters/rig.ts';
+import { type BoneName, HIPS_HEIGHT, LEG } from '../characters/rig.ts';
 import type { Gore } from '../effects/Gore.ts';
 import { dynamiteModel, FUSE, Gun } from './guns.ts';
 import { closeHands, gripHand, reach, supportHand } from './limbs.ts';
@@ -31,7 +31,9 @@ const MOVED: BoneName[] = [
   'shinL',
   'footL',
 ];
-const ROLL_SECONDS = 0.5;
+const ROLL_SECONDS = OUTLAW_RULES.roll.time;
+/** The eyes of the player are where every shot starts. Shoulders are this much lower than on a real body. */
+const SHORTER = 0.12;
 const THROW_SECONDS = OUTLAW_RULES.dynamite.time;
 const D = Math.PI / 180;
 /**
@@ -81,6 +83,9 @@ export class Avatar extends THREE.Group {
   /** Follows the view, and holds the gun. */
   #mount = new THREE.Group();
   #gun: Gun;
+  /** The second one of a pair, in the other hand. */
+  #twin: Gun | null = null;
+  #kicks = [0, 0];
   #saved = MOVED.map(() => ({ q: new THREE.Quaternion(), p: new THREE.Vector3() }));
   #dirty = false;
   #alive = true;
@@ -91,7 +96,6 @@ export class Avatar extends THREE.Group {
   #run = 0;
   #aim = 0;
   #air = 0;
-  #kick = 0;
   #roll = 0;
   #rollYaw = 0;
   #work = 0;
@@ -135,13 +139,14 @@ export class Avatar extends THREE.Group {
     return gun;
   }
 
-  get gun(): Gun {
-    return this.#gun;
+  fire(left = false): void {
+    this.#kicks[left ? 1 : 0] = 1;
+    this.gunOf(left).fire();
   }
 
-  fire(): void {
-    this.#kick = 1;
-    this.#gun.fire();
+  /** Gun of one of the hands. */
+  gunOf(left: boolean): Gun {
+    return (left && this.#twin) || this.#gun;
   }
 
   /** The free hand pushes something in front, like a door. */
@@ -161,7 +166,7 @@ export class Avatar extends THREE.Group {
     const material = bandMaterials[team];
     for (const side of ['R', 'L'] as const) {
       const band = new THREE.Mesh(bandGeometry, material);
-      band.position.y = -0.12;
+      band.position.y = -0.1;
       band.castShadow = true;
       this.#bone(`upperArm${side}`).add(band);
       this.#bands.push(band);
@@ -189,6 +194,7 @@ export class Avatar extends THREE.Group {
     this.#spin.rotation.set(0, 0, 0);
     this.#spin.position.set(0, 0, 0);
     this.#gun.visible = false;
+    if (this.#twin) this.#twin.visible = false;
     if (this.#stick) this.#stick.visible = false;
     this.#fling = fling;
     // Shot from the front, one falls backwards.
@@ -200,6 +206,7 @@ export class Avatar extends THREE.Group {
     this.#alive = true;
     this.#last.set(NaN, 0, 0);
     this.#gun.visible = true;
+    if (this.#twin) this.#twin.visible = true;
     this.#fling = null;
     for (const band of this.#bands) band.visible = true;
     this.character.reset('idle');
@@ -236,6 +243,12 @@ export class Avatar extends THREE.Group {
       this.#gun.removeFromParent();
       this.#gun = this.#take(s.gun);
     }
+    const pair = (s.pose & POSE.twin) !== 0;
+    if (this.#twin && (!pair || this.#twin.gun !== s.gun)) {
+      this.#twin.removeFromParent();
+      this.#twin = null;
+    }
+    if (pair) this.#twin ??= this.#take(s.gun);
     if (Number.isNaN(this.#last.x)) this.#last.copy(this.position);
     v.subVectors(this.position, this.#last).divideScalar(Math.max(dt, 1e-3));
     this.#last.copy(this.position);
@@ -252,7 +265,7 @@ export class Avatar extends THREE.Group {
     this.#aim += ((has(POSE.aiming) ? 1 : 0) - this.#aim) * ease(14, dt);
     this.#air += ((grounded ? 0 : 1) - this.#air) * ease(12, dt);
     this.#work += ((has(POSE.reloading) || has(POSE.healing) ? 1 : 0) - this.#work) * ease(10, dt);
-    this.#kick *= Math.exp(-9 * dt);
+    this.#kicks = this.#kicks.map((k) => k * Math.exp(-9 * dt));
     this.#absorb *= Math.exp(-7 * dt);
     this.#push = Math.max(0, this.#push - dt / 0.45);
     if (this.#wasUp && grounded && this.#velocity.y < -1.5) this.#absorb = Math.min(1, -this.#velocity.y / 7);
@@ -271,6 +284,7 @@ export class Avatar extends THREE.Group {
     this.#tumble(dt, rolling);
     this.#arms(s);
     this.#gun.update(dt);
+    this.#twin?.update(dt);
   }
 
   /**
@@ -298,7 +312,7 @@ export class Avatar extends THREE.Group {
     const back = ahead < -0.25 && Math.abs(ahead) > Math.abs(aside) * 0.4 ? -1 : 1;
     const before = this.#stride;
     // Metres of a whole cycle: longer the faster one goes, shorter while crouched.
-    if (moving) this.#stride += (pace / ((1.05 + pace * 0.37) * (1 - low * 0.25))) * dt;
+    if (moving) this.#stride += (pace / ((0.95 + pace * 0.34) * (1 - low * 0.25))) * dt;
     if (Math.floor(before * 2) !== Math.floor(this.#stride * 2))
       this.onStep(low > 0.5 ? 0.35 : sprint > 0.5 ? 1 : 0.65);
 
@@ -332,15 +346,15 @@ export class Avatar extends THREE.Group {
       this.#bone(`shin${side}`).rotation.set(knee, 0, 0);
       this.#bone(`foot${side}`).rotation.set(toe - thigh - knee, 0, 0);
       // How far down this leg gets, with the heel up when the toes push.
-      const heel = 0.09 + Math.max(0, Math.sin(toe)) * 0.13;
-      reachDown = Math.max(reachDown, 0.41 * Math.cos(thigh) + 0.4 * Math.cos(thigh + knee) + heel);
+      const heel = LEG.foot + Math.max(0, Math.sin(toe)) * 0.13;
+      reachDown = Math.max(reachDown, LEG.thigh * Math.cos(thigh) + LEG.shin * Math.cos(thigh + knee) + heel);
       flight = Math.min(flight, phase < 0.36 ? 0 : 1 - Math.abs(phase - 0.43) / 0.07);
     }
     // Between one foot and the other a runner is in the air.
     const hop = Math.max(0, flight) * g * amount * 0.05 * (1 - low);
     const twice = Math.cos(this.#stride * Math.PI * 4);
     const once = Math.sin(this.#stride * Math.PI * 2);
-    const standing = HIPS_HEIGHT - 0.9 + reachDown;
+    const standing = LEG.drop + reachDown;
     this.#height += (standing - this.#height) * ease(26, dt);
     hips.position.set(once * 0.022 * amount * (1 - g * 0.5), this.#height + hop, -low * 0.07);
     hips.rotation.set(
@@ -353,8 +367,10 @@ export class Avatar extends THREE.Group {
     const twist = -once * (0.13 + g * 0.16) * amount * (1 - this.#aim * 0.7);
     const nod = twice * 0.022 * amount;
     this.#bone('spine').rotation.set(lean * 0.6 + nod, -turn * 0.45 + twist * 0.6, -once * 0.04 * amount);
-    this.#bone('chest').rotation.set(lean * 0.4 - s.pitch * 0.25, -turn * 0.3 + twist * 0.55, 0);
-    this.#bone('neck').rotation.set(-lean * 0.45 - nod * 0.5, -twist * 0.4, 0);
+    // With a long gun the other shoulder comes forward, so that the hand gets to the barrel.
+    const side = this.#gun.long && !this.#twin ? -0.5 * (1 - sprint * 0.6) : 0;
+    this.#bone('chest').rotation.set(lean * 0.4 - s.pitch * 0.25, -turn * 0.3 + twist * 0.55 + side, 0);
+    this.#bone('neck').rotation.set(-lean * 0.45 - nod * 0.5, -twist * 0.4 - side, 0);
     this.#bone('head').rotation.set(-lean * 0.5 - s.pitch * 0.5, -twist * 0.35 - once * 0.05 * amount, 0);
   }
 
@@ -387,9 +403,11 @@ export class Avatar extends THREE.Group {
     const axis = v.set(Math.cos(relative), 0, -Math.sin(relative));
     const smooth = k * k * (3 - 2 * k);
     this.#spin.quaternion.setFromAxisAngle(axis, smooth * Math.PI * 2);
-    const middle = 0.92 - tuck * 0.45;
+    const middle = 0.84 - tuck * 0.36;
     const centre = new THREE.Vector3(0, middle, 0).applyQuaternion(this.#spin.quaternion);
     this.#spin.position.set(-centre.x, (k ? middle - tuck * 0.05 : middle) - centre.y, -centre.z);
+    // Upside down, all that is between the ground and the hips is a big head.
+    this.#spin.position.y += Math.max(0, -Math.cos(smooth * Math.PI * 2)) ** 1.6 * 0.42;
     if (!k) this.#spin.position.set(0, 0, 0);
     if (tuck > 0.02) {
       for (const side of ['R', 'L'] as const) {
@@ -397,7 +415,7 @@ export class Avatar extends THREE.Group {
         this.#bone(`shin${side}`).rotation.x += tuck * 0.7;
       }
       this.#bone('spine').rotation.x += tuck * 0.6;
-      this.#bone('neck').rotation.x += tuck * 0.6;
+      this.#bone('neck').rotation.x += tuck * 0.9;
     }
   }
 
@@ -407,13 +425,17 @@ export class Avatar extends THREE.Group {
     const climbing = (s.pose & POSE.climbing) !== 0;
     const { animation } = GUNS[gun.gun];
     // The gun hangs from the eyes of the player, where the shots really come from.
-    const eye = Math.max(0.6, s.eye);
+    const eye = Math.max(0.6, s.eye) * (1 - SHORTER);
     this.#mount.position.set(0, eye, this.#low * 0.1 + this.#run * 0.08);
     this.#mount.rotation.set(-s.pitch, 0, 0);
-    const long = gun.long;
+    const twin = this.#twin;
+    const long = gun.long && !twin;
     const [x, y, z] = long
-      ? [-0.13 + this.#aim * 0.06, -0.26 + this.#aim * 0.1, 0.27]
-      : [-0.1 + this.#aim * 0.06, -0.2 + this.#aim * 0.07, 0.42 + this.#aim * 0.05];
+      ? [-0.15 + this.#aim * 0.05, -0.24 + this.#aim * 0.08, 0.17]
+      : twin
+        ? [-0.24 + this.#aim * 0.06, -0.2 + this.#aim * 0.06, 0.36 + this.#aim * 0.04]
+        : [-0.12 + this.#aim * 0.05, -0.16 + this.#aim * 0.06, 0.38 + this.#aim * 0.04];
+    const kick = this.#kicks[0]!;
     const tired = this.#run;
     const toss = Math.sin(Math.min(1, this.#throw) * Math.PI);
     const busy = Math.max(this.#work, toss * 0.55);
@@ -425,14 +447,14 @@ export class Avatar extends THREE.Group {
       y -
         tired * (long ? 0.13 : 0.24) -
         busy * 0.12 +
-        this.#kick * 0.03 -
+        kick * 0.03 -
         bounce * (0.008 + tired * 0.02) -
         this.#absorb * 0.08,
-      z - tired * (long ? 0.1 : 0.17) - busy * 0.08 - this.#kick * 0.07 + (long ? 0 : beat * tired * 0.17),
+      z - tired * (long ? 0.1 : 0.17) - busy * 0.08 - kick * 0.07 + (long ? 0 : beat * tired * 0.17),
     );
     const breaks = animation === 'break' ? 0.35 : 0;
     gun.rotation.set(
-      -this.#kick * 0.28 +
+      -kick * 0.28 +
         tired * (long ? 0.1 : 0.55 - beat * 0.3) +
         bounce * 0.02 +
         busy * (long ? breaks - 0.3 : -0.5),
@@ -440,15 +462,38 @@ export class Avatar extends THREE.Group {
       -busy * 0.3 + (long ? beat * 0.05 * tired : 0),
     );
     gun.pose(0, busy * breaks * 2.8);
-    if (rolling || climbing) {
-      // Held against the chest, or slung from the hand that climbs.
-      gun.position.set(-0.16, -0.36, 0.2);
+    if (climbing) {
+      gun.position.set(-0.16, -0.3, 0.2);
       gun.rotation.set(0.9, 0.3, 0);
+    }
+    if (twin) {
+      // The other hand does the same on its side, half a step later.
+      const other = this.#kicks[1]! - kick;
+      twin.position.set(-gun.position.x, gun.position.y + other * 0.03, gun.position.z - other * 0.07);
+      if (!rolling && !climbing) twin.position.z -= 2 * beat * tired * 0.17;
+      twin.rotation.set(gun.rotation.x - other * 0.28, -gun.rotation.y, -gun.rotation.z);
+      twin.pose(0, busy * breaks * 2.8);
     }
     this.updateWorldMatrix(true, false);
     this.#mount.updateWorldMatrix(false, true);
     this.#spin.updateWorldMatrix(false, true);
-    closeHands(this.#bone, 62, long ? 38 : 58);
+    if (rolling) {
+      // Held against the chest, and it turns over with it.
+      const chest = this.#bone('chest');
+      const turn = chest
+        .getWorldQuaternion(new THREE.Quaternion())
+        .premultiply(this.#mount.getWorldQuaternion(new THREE.Quaternion()).invert());
+      for (const [held, side] of [
+        [gun, -1],
+        [twin, 1],
+      ] as const) {
+        if (!held) continue;
+        held.position.copy(this.#mount.worldToLocal(chest.localToWorld(v.set(side * 0.15, 0, 0.3))));
+        held.quaternion.copy(turn);
+        held.updateMatrixWorld(true);
+      }
+    }
+    closeHands(this.#bone, 62, long ? 38 : twin ? 62 : 58);
     const right = v.set(-0.55, -0.8, -0.25).applyQuaternion(this.getWorldQuaternion(new THREE.Quaternion()));
     const grip = gripHand(gun, this.#bone);
     reach(this.#bone, 'R', grip.wrist, grip.hand, right.clone());
@@ -456,22 +501,26 @@ export class Avatar extends THREE.Group {
       this.getWorldQuaternion(new THREE.Quaternion()),
     );
     const at = gun.support.clone();
-    if (busy > 0.05) {
+    if (busy > 0.05 && !twin) {
       // Goes to the pouch and back.
       const trip = (Math.sin(performance.now() / 160) * 0.5 + 0.5) * busy;
       at.lerp(new THREE.Vector3(0.12, -0.2, 0.06), trip);
     }
-    const free = !long && (tired > 0.5 || rolling || climbing);
+    const free = !long && !twin && (tired > 0.5 || rolling || climbing);
+    if (twin) twin.visible = !(this.#throw > 0 || this.#push > 0);
     if (this.#throw > 0 && !rolling && !climbing) this.#toss(eye, left);
     else if (this.#push > 0) {
       const k = Math.sin(this.#push * Math.PI);
-      const wrist = this.localToWorld(new THREE.Vector3(0.16, eye - 0.42 + k * 0.1, 0.2 + k * 0.34));
+      const wrist = this.localToWorld(new THREE.Vector3(0.16, eye - 0.36 + k * 0.1, 0.18 + k * 0.32));
       reach(this.#bone, 'L', wrist, this.getWorldQuaternion(new THREE.Quaternion()).multiply(FLAT), left);
+    } else if (twin) {
+      const hold = gripHand(twin, this.#bone, 'L');
+      reach(this.#bone, 'L', hold.wrist, hold.hand, left);
     } else if (free) {
       // Elbow bent, from the hip to the height of the chest, against the other arm.
       const swing = -beat * tired;
       const wrist = this.localToWorld(
-        new THREE.Vector3(0.25 - swing * 0.05, eye - 0.46 + swing * 0.13, 0.12 + swing * 0.24),
+        new THREE.Vector3(0.31 - swing * 0.05, eye - 0.44 + swing * 0.13, 0.12 + swing * 0.24),
       );
       reach(
         this.#bone,
@@ -482,7 +531,7 @@ export class Avatar extends THREE.Group {
       );
     } else {
       const hand = supportHand(gun, at, long);
-      reach(this.#bone, 'L', hand.wrist, hand.hand, left);
+      reach(this.#bone, 'L', hand.wrist, hand.hand, left, long);
     }
   }
 
@@ -532,7 +581,7 @@ export class Avatar extends THREE.Group {
   }
 }
 
-const bandGeometry = new THREE.CylinderGeometry(0.066, 0.062, 0.06, 14, 1, true);
+const bandGeometry = new THREE.CylinderGeometry(0.096, 0.092, 0.065, 16, 1, true);
 const bandMaterials = TEAM_COLORS.map(
   (color) =>
     new THREE.MeshStandardMaterial({ color: color || '#fff', roughness: 0.8, side: THREE.DoubleSide }),

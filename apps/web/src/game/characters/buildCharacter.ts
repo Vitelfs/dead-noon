@@ -17,7 +17,7 @@ import { characterMaterial, dressMaterial, outlineMaterial } from '../assets/mat
 import { hash, mix, noise } from '../assets/Painter.ts';
 import { buildHead, buildLongHair, CHIN, HAT_LINE, headTexture, HEIGHT } from './head.ts';
 import { type Appearance, appearanceKey, type Look, lookOf } from './looks.ts';
-import { type BoneName, boneIndex, createBones, SHOULDER } from './rig.ts';
+import { type BoneName, boneIndex, createBones, SHOULDER, stylize } from './rig.ts';
 
 export { appearanceKey };
 
@@ -205,36 +205,53 @@ function buildTrunk(b: GeometryBuilder, look: Look, trunk: Trunk): void {
 
   // Belts: one for the trousers, and the gun belt hanging towards the holster.
   b.add(
-    trunk.belt(() => 1.018, 0.036, 0.004, 0.006),
+    trunk.belt(() => 1.03, 0.03, 0.004, 0.006),
     leather,
     { ...LEATHER, weights: only('hips') },
   );
-  const buckle = trunk.at(0, 1.018, 0.011);
-  b.box(0.05, 0.04, 0.007, metal, { ...METAL, at: buckle.toArray(), weights: only('hips') });
-  b.box(0.032, 0.023, 0.009, mix(metal, '#1d120b', 0.65), {
-    ...METAL,
-    at: buckle.toArray(),
-    weights: only('hips'),
-  });
-  b.box(0.005, 0.026, 0.012, metal, {
-    ...METAL,
-    at: [buckle.x + 0.004, buckle.y, buckle.z],
-    weights: only('hips'),
-  });
-  const slope = (a: number) => 0.955 + Math.sin(a) * 0.036;
-  b.add(trunk.belt(slope, 0.048, 0.011, 0.007), leather, { ...LEATHER, weights: only('hips') });
-  const plate = trunk.at(0.12, slope(0.12), 0.02);
-  b.box(0.044, 0.052, 0.006, metal, { ...METAL, at: plate.toArray(), rot: [0, 6, 6], weights: only('hips') });
-  b.box(0.026, 0.032, 0.008, mix(metal, '#1d120b', 0.55), {
-    ...METAL,
-    at: plate.toArray(),
-    rot: [0, 6, 6],
-    weights: only('hips'),
-  });
-  for (let i = 0; i < 13; i++) {
-    const a = (118 + i * 9.5) * RAD;
-    const p = trunk.at(a, slope(a), 0.02);
-    b.cylinder(0.0055, 0.0055, 0.034, 6, '#c99a45', { ...METAL, at: p.toArray(), weights: only('hips') });
+  const slope = (a: number) => 0.968 + Math.sin(a) * 0.026;
+  b.add(trunk.belt(slope, 0.066, 0.011, 0.011), leather, { ...LEATHER, weights: only('hips') });
+  for (const y of [-0.03, 0.03]) {
+    b.add(
+      trunk.belt((a) => slope(a) + y, 0.008, 0.02, 0.005),
+      mix(leather, '#120a08', 0.35),
+      { ...LEATHER, weights: only('hips') },
+    );
+  }
+  if (!look.apron) {
+    // Buckle: a horseshoe with its nails, open side down.
+    const plate = trunk.at(0, slope(0), 0.028);
+    b.add(new THREE.TorusGeometry(0.031, 0.0095, 7, 18, Math.PI * 1.42), metal, {
+      ...METAL,
+      at: [plate.x, plate.y + 0.002, plate.z],
+      rot: [0, 0, -37.8],
+      scale: [1, 1.06, 0.75],
+      weights: only('hips'),
+    });
+    for (const s of [-1, 1]) {
+      b.box(0.024, 0.014, 0.012, metal, {
+        ...METAL,
+        at: [plate.x + s * 0.024, plate.y - 0.029, plate.z],
+        weights: only('hips'),
+      });
+    }
+  }
+  // Loops with cartridges as thick as a finger, wherever nothing covers the belt.
+  const coat = look.coat && look.coatStyle !== 'poncho' && look.coatStyle !== 'jacket';
+  const loops = coat
+    ? [-27, -44, -61]
+    : [44, 63, 82, 135, 154, 173, 192, 211, 230].filter((a) => !look.apron || a > 80);
+  for (const angle of loops) {
+    const a = angle * RAD;
+    const p = trunk.at(a, slope(a), 0.026);
+    const o = { ...METAL, weights: only('hips') };
+    b.cylinder(0.0088, 0.0092, 0.04, 8, '#d9a441', { ...o, at: [p.x, p.y - 0.006, p.z] });
+    b.add(new THREE.SphereGeometry(0.0084, 8, 5), '#a9683a', { ...o, at: [p.x, p.y + 0.015, p.z] });
+    b.cylinder(0.0106, 0.0106, 0.014, 8, leather, {
+      ...LEATHER,
+      at: [p.x, p.y - 0.008, p.z],
+      weights: only('hips'),
+    });
   }
 }
 
@@ -389,6 +406,7 @@ function buildNeck(b: GeometryBuilder, look: Look, trunk: Trunk): void {
     });
     return;
   }
+  if (look.scarfStyle === 'cowl') return buildCowl(b, look);
   // Bandana: a thick rumpled roll, knotted behind, with its point over the chest.
   const loose = look.scarfStyle === 'loose';
   const wrinkle = (a: number, y: number) => (noise(a * 2.6 + 9, y * 46, 21) - 0.5) * 0.017;
@@ -400,7 +418,7 @@ function buildNeck(b: GeometryBuilder, look: Look, trunk: Trunk): void {
     const y = lerp(1.448 - front * 0.012, (loose ? 1.558 : 1.545) - front * 0.016, v);
     return new THREE.Vector3(Math.sin(a) * r * 1.06, y, Math.cos(a) * r - 0.004);
   };
-  addCloth(b, cloth(16, 5, roll), scarf, mix(scarf, '#120a08', 0.5), o);
+  addCloth(b, cloth(16, 5, roll, true), scarf, mix(scarf, '#120a08', 0.5), o);
   const length = loose ? 0.16 : 0.12;
   const width = loose ? 0.82 : 0.66;
   const drape = (u: number, v: number, inside: boolean) => {
@@ -427,6 +445,102 @@ function buildNeck(b: GeometryBuilder, look: Look, trunk: Trunk): void {
       weights: only('chest'),
     });
   }
+}
+
+/** Corners of a hem cut in square teeth: angle and depth of each column of cloth. */
+function toothed(from: number, to: number, teeth: number, seed: number) {
+  const steps = teeth * 2;
+  return {
+    cols: steps * 2 - 1,
+    at: (u: number) => {
+      const i = Math.round(u * (steps * 2 - 1));
+      const edge = Math.floor((i + 1) / 2);
+      const tooth = Math.floor(i / 2);
+      const uneven = edge > 0 && edge < steps ? (hash(edge, seed) - 0.5) * 0.5 : 0;
+      return {
+        a: lerp(from, to, (edge + uneven) / steps) * RAD,
+        cut: tooth % 2 ? 0.026 + hash(tooth, seed + 1) * 0.026 : hash(tooth, seed + 2) * 0.012,
+      };
+    },
+  };
+}
+
+/** Hood lowered around the neck in thick folds, and a short cape down to the ribs. */
+function buildCowl(b: GeometryBuilder, look: Look): void {
+  const color = look.scarf!;
+  const dark = mix(color, '#1a0808', 0.42);
+  const chest = boneIndex('chest');
+  const weights = (p: THREE.Vector3): Weights => {
+    const arm = smoothstep(Math.abs(p.x), 0.15, 0.29) * 0.42;
+    return [
+      [chest, 1 - arm],
+      [boneIndex(p.x > 0 ? 'upperArmL' : 'upperArmR'), arm],
+    ];
+  };
+  const o: AddOptions = { ...fabric('cloth'), weights };
+  const hem = toothed(180, 540, 15, 5);
+  const cape = (u: number, v: number, inside: boolean) => {
+    const { a, cut } = hem.at(u);
+    const [s, c] = [Math.sin(a), Math.cos(a)];
+    // Longer behind, and a point in front.
+    const low = (c > 0 ? 1.13 - 0.05 * c ** 3 : 1.13 + 0.1 * c) + cut * (1 - v) ** 6;
+    const y = lerp(low, 1.505, v ** 0.85);
+    const k = clamp((1.505 - y) / 0.38, 0, 1);
+    const slope = Math.sqrt(Math.min(1, k * 4.6));
+    const wave = (Math.sin(a * 6 + 0.7) * 0.01 + Math.sin(a * 11) * 0.004) * k;
+    const out = wave + k * 0.02 - (inside ? 0.01 : 0);
+    return new THREE.Vector3(
+      s * (lerp(0.07, 0.29, slope) + out),
+      y,
+      c * (lerp(0.07, c > 0 ? 0.142 : 0.128, slope) + out + (c < 0 ? 0.03 * k : 0.012 * k)),
+    );
+  };
+  addCloth(b, cloth(hem.cols, 9, cape, true), color, dark, o);
+  // Three folds, each one wider and lower than the one before, sagging over the chest.
+  for (const [i, [r, y, thick, sag]] of (
+    [
+      [0.118, 1.47, 0.03, 0.05],
+      [0.098, 1.505, 0.027, 0.034],
+      [0.084, 1.54, 0.02, 0.022],
+    ] as const
+  ).entries()) {
+    b.add(
+      patch(30, 9, (u, v) => {
+        const a = u * Math.PI * 2;
+        const t = v * Math.PI * 2;
+        const front = Math.max(0, Math.cos(a));
+        const back = Math.max(0, -Math.cos(a));
+        const k = thick * (1 + 0.2 * Math.sin(a * 3 + i * 2) + back * 0.3);
+        const out = r + front * 0.012 + Math.cos(t) * k * 0.85;
+        return new THREE.Vector3(
+          Math.sin(a) * out * 1.12,
+          y - front ** 1.4 * sag + back * 0.012 + Math.sin(t) * k + Math.sin(a * 2 + i) * 0.005,
+          Math.cos(a) * out,
+        );
+      }),
+      i % 2 ? mix(color, '#1a0808', 0.1) : color,
+      { ...o, weights: only('chest') },
+    );
+  }
+  // The hood itself hangs behind.
+  addCloth(
+    b,
+    cloth(14, 8, (u, down, inside) => {
+      const v = 1 - down;
+      const a = lerp(105, 255, u) * RAD;
+      const swell = Math.sin(v * Math.PI) ** 0.8;
+      const middle = Math.sin(u * Math.PI);
+      const r = 0.1 + swell * 0.05 * middle - (inside ? 0.012 : 0);
+      return new THREE.Vector3(
+        Math.sin(a) * r * 1.2,
+        lerp(1.545, 1.36, v) + (1 - middle) * 0.06 * v,
+        Math.cos(a) * r - 0.012,
+      );
+    }),
+    mix(color, '#1a0808', 0.06),
+    dark,
+    { ...o, weights: only('chest') },
+  );
 }
 
 function buildExtras(b: GeometryBuilder, look: Look, trunk: Trunk): void {
@@ -523,7 +637,8 @@ function buildCoat(b: GeometryBuilder, look: Look, trunk: Trunk): void {
   const fold = (a: number, y: number) =>
     y < 0.98 ? Math.sin(a * 9 + 0.6) * 0.011 * smoothstep(0.98 - y, 0, 0.4) : 0;
   const surface = (a: number, y: number, out: number) => {
-    const p = trunk.at(a, Math.max(0.95, y), out);
+    // Over the gun belt.
+    const p = trunk.at(a, Math.max(0.95, y), out + 0.013 * (1 - smoothstep(y, 1, 1.08)));
     if (y < 0.95) {
       const k = (0.95 - y) / (0.95 - hem);
       const spread = 1 + (flare * k + fold(a, y)) / 0.16;
@@ -588,11 +703,13 @@ function buildPoncho(b: GeometryBuilder, look: Look): void {
   if (!look.coat || look.coatStyle !== 'poncho') return;
   const color = look.coat;
   const band = mix(color, '#e2c896', 0.55);
+  const edge = toothed(-38, 236, 13, 8);
   const at = (u: number, v: number, inside: boolean) => {
     // From the front right, over the chest and the left arm, to the back right.
-    const a = lerp(-38, 236, u) * RAD;
+    const { a, cut } = edge.at(u);
     const corner = Math.abs(Math.sin(a * 2)) * 0.05;
-    const hem = 0.96 - corner + (a < 0 ? -a * 0.32 : 0) + (a > Math.PI ? (a - Math.PI) * 0.18 : 0);
+    const hem =
+      0.96 - corner + (a < 0 ? -a * 0.32 : 0) + (a > Math.PI ? (a - Math.PI) * 0.18 : 0) + cut * (1 - v) ** 6;
     const y = lerp(hem, 1.5, v ** 0.9);
     const k = clamp((1.5 - y) / 0.5, 0, 1);
     const wave = Math.sin(a * 7) * 0.013 * k;
@@ -619,7 +736,7 @@ function buildPoncho(b: GeometryBuilder, look: Look): void {
     const k = (p.y - 0.96) % 0.16;
     return k > 0.045 && k < 0.085 ? band : color;
   };
-  addCloth(b, cloth(28, 11, at), paint, look.lining, { ...fabric('poncho'), weights });
+  addCloth(b, cloth(edge.cols, 11, at), paint, look.lining, { ...fabric('poncho'), weights });
   // The rest of the cloth, gathered on the gun shoulder.
   const heap = (u: number, v: number) => {
     const a = lerp(-0.5, 3.6, u);
@@ -659,7 +776,7 @@ function buildArm(b: GeometryBuilder, look: Look, side: Side): void {
   // Sleeves are looser than the arm, and gather at the elbow and over the cuff.
   const loose = (covered ? 0.0115 : 0.006) * (look.face.woman ? 0.8 : 1);
   const sleeve = arm
-    .filter((r) => !rolled || r.y > 1.12)
+    .filter((r) => r.y > (rolled ? 1.12 : look.gloves ? 1 : 0))
     .map((r) => ({ ...r, rx: r.rx + loose, rz: r.rz + loose }));
   const color = covered ? look.coat! : look.shirt;
   const wear = covered ? (look.coatStyle === 'leather' ? LEATHER : fabric('coat')) : fabric('cloth');
@@ -690,7 +807,7 @@ function buildArm(b: GeometryBuilder, look: Look, side: Side): void {
       mix(color, '#120a08', 0.12),
       { ...wear, weights },
     );
-  } else {
+  } else if (!look.gloves) {
     const cuff = covered ? 0.062 : 0.038;
     const r = covered ? 0.043 : 0.037;
     b.add(
@@ -753,21 +870,44 @@ function buildHand(b: GeometryBuilder, look: Look, side: Side, x: number, s: num
     { ...o, weights: hand },
   );
   if (gloves) {
+    // Gauntlet: tight at the wrist and flared up to the middle of the forearm.
+    const cuff: AddOptions = { ...LEATHER, weights: only(`foreArm${side}`) };
     b.add(
       loft(
         [
-          { y: 0.88, x, rx: 0.029 * k, rz: 0.034 * k },
-          { y: 0.918, x, rx: 0.038 * k, rz: 0.043 * k },
+          { y: 0.878, x, rx: 0.027 * k, rz: 0.032 * k },
+          { y: 0.905, x, rx: 0.031 * k, rz: 0.036 * k },
+          { y: 0.96, x, rx: 0.047 * k, rz: 0.052 * k },
+          { y: 1.05, x, rx: 0.064 * k, rz: 0.069 * k },
+          { y: 1.052, x, rx: 0.05 * k, rz: 0.055 * k },
         ],
-        10,
+        14,
       ),
-      mix(gloves, '#120a08', 0.15),
-      { ...o, weights: hand },
+      gloves,
+      cuff,
     );
+    for (const [y, r] of [
+      [1.044, 0.063],
+      [0.902, 0.031],
+    ] as const) {
+      b.add(
+        loft(
+          [
+            { y: y - 0.011, x, rx: r * k, rz: (r + 0.005) * k },
+            { y: y - 0.004, x, rx: (r + 0.005) * k, rz: (r + 0.01) * k },
+            { y: y + 0.005, x, rx: (r + 0.005) * k, rz: (r + 0.01) * k },
+            { y: y + 0.012, x, rx: r * k, rz: (r + 0.005) * k },
+          ],
+          14,
+        ),
+        mix(gloves, '#120a08', 0.25),
+        cuff,
+      );
+    }
   }
   for (let i = 0; i < 4; i++) {
     const z = (0.0295 - i * 0.0197) * k;
-    const r = [0.0094, 0.0098, 0.0094, 0.0082][i]! * k;
+    const r = [0.0104, 0.0108, 0.0104, 0.0094][i]! * k;
     const knuckle = 0.816 - [0.002, 0, 0.002, 0.007][i]!;
     const middle = knuckle - [0.036, 0.039, 0.037, 0.03][i]!;
     const end = middle - [0.036, 0.04, 0.037, 0.029][i]!;
@@ -799,13 +939,13 @@ function buildLeg(b: GeometryBuilder, look: Look, side: Side): void {
   const weights = legWeights(side);
   const trousers = loft(
     [
-      { y: 0.3, x, rx: 0.053 * k, rz: 0.058 * k, z: -0.006 },
-      { y: 0.37, x, rx: 0.057 * k, rz: 0.064 * k, z: -0.008 },
-      { y: 0.43, x, rx: 0.056 * k, rz: 0.062 * k, z: -0.004 },
-      { y: 0.49, x, rx: 0.057 * k, rz: 0.063 * k, z: 0.004 },
-      { y: 0.55, x, rx: 0.06 * k, rz: 0.066 * k, z: 0.004 },
-      { y: 0.66, x, rx: 0.07 * k, rz: 0.078 * k },
-      { y: 0.78, x: x * 0.98, rx: 0.081 * k, rz: 0.091 * k },
+      { y: 0.33, x, rx: 0.053 * k, rz: 0.058 * k, z: -0.006 },
+      { y: 0.375, x, rx: 0.058 * k, rz: 0.064 * k, z: -0.008 },
+      { y: 0.405, x, rx: 0.075 * k, rz: 0.081 * k, z: -0.004 },
+      { y: 0.46, x, rx: 0.081 * k, rz: 0.087 * k, z: 0.002 },
+      { y: 0.55, x, rx: 0.077 * k, rz: 0.083 * k, z: 0.004 },
+      { y: 0.66, x, rx: 0.079 * k, rz: 0.086 * k },
+      { y: 0.78, x: x * 0.98, rx: 0.084 * k, rz: 0.091 * k },
       { y: 0.87, x: x * 0.93, rx: 0.086 * k, rz: 0.1 * k },
       { y: 0.94, x: x * 0.8, rx: 0.08 * k, rz: 0.098 * k },
     ],
@@ -839,53 +979,68 @@ function buildLeg(b: GeometryBuilder, look: Look, side: Side): void {
     if (p.y > 0.08 && p.y < 0.17) p.z += Math.sin(p.y * 120) * 0.002;
   });
   b.add(shaft, boot, { ...LEATHER, roughness: 0.5, weights: shin, smooth: 0.2 });
-  for (const f of [-1, 1]) {
-    b.box(0.017, 0.05, 0.006, mix(boot, '#120a08', 0.25), {
-      ...LEATHER,
-      at: [x + f * 0.06 * k, 0.35, -0.008],
-      rot: [0, 90, 0],
-      weights: shin,
-    });
-  }
-  // Foot, built along its length: heel, arch, ball and pointed toe.
+  // Folded top.
+  const fold = loft(
+    [
+      { y: 0.312, x, rx: 0.069 * k, rz: 0.076 * k, z: -0.01 },
+      { y: 0.318, x, rx: 0.075 * k, rz: 0.082 * k, z: -0.01 },
+      { y: 0.35, x, rx: 0.073 * k, rz: 0.08 * k, z: -0.009 },
+      { y: 0.385, x, rx: 0.07 * k, rz: 0.077 * k, z: -0.008 },
+      { y: 0.391, x, rx: 0.062 * k, rz: 0.068 * k, z: -0.008 },
+    ],
+    14,
+  );
+  deform(fold, (p) => {
+    if (p.y < 0.33) p.y -= Math.abs((p.x - x) / 0.07) ** 2 * 0.022;
+  });
+  b.add(fold, mix(boot, '#e0a878', 0.12), { ...LEATHER, weights: shin });
+  // Foot, built along its length: heel, arch, ball and a broad round toe.
   const last = loft(
     [
-      { y: -0.075, rx: 0.026, rz: 0.03, z: 0.045 },
-      { y: -0.045, rx: 0.034, rz: 0.044, z: 0.052 },
-      { y: 0.005, rx: 0.034, rz: 0.047, z: 0.056 },
-      { y: 0.05, rx: 0.036, rz: 0.035, z: 0.047 },
-      { y: 0.095, rx: 0.042, rz: 0.026, z: 0.036 },
-      { y: 0.14, rx: 0.034, rz: 0.02, z: 0.03 },
-      { y: 0.178, rx: 0.016, rz: 0.012, z: 0.026 },
+      { y: -0.078, rx: 0.026, rz: 0.03, z: 0.045 },
+      { y: -0.05, rx: 0.037, rz: 0.044, z: 0.052 },
+      { y: 0.005, rx: 0.038, rz: 0.049, z: 0.056 },
+      { y: 0.05, rx: 0.041, rz: 0.041, z: 0.05 },
+      { y: 0.095, rx: 0.046, rz: 0.034, z: 0.042 },
+      { y: 0.13, rx: 0.044, rz: 0.029, z: 0.038 },
+      { y: 0.152, rx: 0.034, rz: 0.021, z: 0.034 },
+      { y: 0.162, rx: 0.016, rz: 0.01, z: 0.03 },
     ],
-    10,
+    14,
   );
-  deform(last, (p) => p.set(p.x, Math.max(p.y < 0.03 ? 0.02 : 0.013, p.z), p.y));
-  b.add(last, boot, {
-    ...LEATHER,
-    roughness: 0.5,
-    at: [x, 0, 0],
-    scale: [-1, 1, 1],
-    weights: foot,
-    smooth: 0.2,
-  });
+  deform(last, (p) => p.set(-p.x, Math.max(p.y < 0.03 ? 0.02 : 0.013, p.z), p.y));
+  const onFoot: AddOptions = { ...LEATHER, at: [x, 0, 0], weights: foot };
+  b.add(last, boot, { ...onFoot, roughness: 0.5 });
+  // Steel over the toes and under the whole foot.
+  const steel = mix(look.metal, '#8b919a', 0.85);
+  const cap = loft(
+    [
+      { y: 0.098, rx: 0.049, rz: 0.037, z: 0.042 },
+      { y: 0.132, rx: 0.047, rz: 0.032, z: 0.038 },
+      { y: 0.156, rx: 0.037, rz: 0.024, z: 0.034 },
+      { y: 0.168, rx: 0.018, rz: 0.012, z: 0.03 },
+    ],
+    14,
+  );
+  deform(cap, (p) => p.set(-p.x, Math.max(0.01, p.z), p.y));
+  b.add(cap, steel, { ...onFoot, ...METAL });
   const sole = loft(
     [
-      { y: 0.004, rx: 0.036, rz: 0.05, z: 0.095 },
-      { y: 0.014, rx: 0.042, rz: 0.088, z: 0.092 },
+      { y: 0, rx: 0.044, rz: 0.084, z: 0.086 },
+      { y: 0.016, rx: 0.05, rz: 0.09, z: 0.084 },
+      { y: 0.02, rx: 0.044, rz: 0.084, z: 0.084 },
     ],
-    12,
+    16,
   );
-  b.add(sole, '#1c120d', { ...LEATHER, at: [x, 0, 0], weights: foot });
-  b.box(0.05, 0.026, 0.052, '#1c120d', { ...LEATHER, at: [x, 0.013, -0.045], weights: foot });
-  b.box(0.074, 0.011, 0.02, mix(boot, '#120a08', 0.35), {
-    ...LEATHER,
-    at: [x, 0.079, 0.018],
+  b.add(sole, mix(steel, '#1c120d', 0.25), { ...onFoot, ...METAL });
+  b.box(0.066, 0.026, 0.056, mix(steel, '#1c120d', 0.25), { ...onFoot, ...METAL, at: [x, 0.013, -0.048] });
+  b.box(0.086, 0.018, 0.02, mix(boot, '#120a08', 0.35), {
+    ...onFoot,
+    at: [x, 0.083, 0.018],
     rot: [-28, 0, 0],
-    weights: foot,
   });
-  b.box(0.01, 0.011, 0.045, look.metal, { ...METAL, at: [x, 0.07, -0.096], weights: foot });
-  b.cylinder(0.0195, 0.0195, 0.005, 8, look.metal, {
+  b.box(0.012, 0.013, 0.045, look.metal, { ...METAL, at: [x, 0.07, -0.096], weights: foot });
+  b.cylinder(0.022, 0.022, 0.007, 8, look.metal, {
     ...METAL,
     at: [x, 0.07, -0.124],
     rot: [0, 0, 90],
@@ -925,16 +1080,16 @@ function buildLeg(b: GeometryBuilder, look: Look, side: Side): void {
 }
 
 function buildHolster(b: GeometryBuilder, look: Look): void {
-  const w = only('thighR');
+  const w = only('gunHolster');
   const x = -0.226;
   const o: AddOptions = { ...LEATHER, weights: w, faceVary: 0.05 };
   b.add(
     loft(
       [
-        { y: 0.6, x, rx: 0.017, rz: 0.02, z: 0.026 },
-        { y: 0.63, x, rx: 0.021, rz: 0.028, z: 0.024 },
-        { y: 0.73, x, rx: 0.025, rz: 0.037, z: 0.018 },
-        { y: 0.835, x, rx: 0.029, rz: 0.054, z: 0.008 },
+        { y: 0.64, x, rx: 0.026, rz: 0.03, z: 0.024 },
+        { y: 0.65, x, rx: 0.034, rz: 0.04, z: 0.022 },
+        { y: 0.75, x, rx: 0.052, rz: 0.055, z: 0.014 },
+        { y: 0.83, x, rx: 0.053, rz: 0.064, z: 0.006 },
       ],
       10,
     ),
@@ -944,8 +1099,8 @@ function buildHolster(b: GeometryBuilder, look: Look): void {
   // Rim, straps and the piece that hangs it from the belt.
   const dark = mix(look.leather, '#120a08', 0.3);
   for (const [y, rx, rz, z] of [
-    [0.822, 0.031, 0.055, 0.009],
-    [0.7, 0.0265, 0.0385, 0.02],
+    [0.822, 0.055, 0.066, 0.006],
+    [0.7, 0.048, 0.051, 0.018],
   ] as const) {
     b.add(
       loft(
@@ -962,7 +1117,7 @@ function buildHolster(b: GeometryBuilder, look: Look): void {
   b.box(0.01, 0.17, 0.066, look.leather, { ...o, at: [x + 0.031, 0.885, 0.002], rot: [0, 0, 8] });
   b.add(new THREE.SphereGeometry(0.0085, 8, 5), look.metal, {
     ...METAL,
-    at: [x - 0.029, 0.708, 0.02],
+    at: [x - 0.05, 0.708, 0.018],
     weights: w,
   });
   const around = Array.from({ length: 15 }, (_, i) => {
@@ -970,18 +1125,20 @@ function buildHolster(b: GeometryBuilder, look: Look): void {
     return new THREE.Vector3(-0.1 + Math.sin(a) * 0.084, 0.655, Math.cos(a) * 0.09);
   });
   b.add(
-    ribbon(around, (p) => new THREE.Vector3(p.x + 0.1, 0, p.z), 0.016, 0.005),
+    ribbon(around, (p) => new THREE.Vector3(p.x + 0.1, 0, p.z), 0.03, 0.006),
     dark,
-    o,
+    { ...o, weights: only('thighR') },
   );
 }
 
 // ------------------------------------------------------------------ hat
 
 function buildHat(b: GeometryBuilder, look: Look): void {
+  if (look.bareheaded) return;
   const shape = look.hatShape;
   const w = only('hat');
-  const [bx, bz] = shape.brim;
+  // Hats grow with the head, their brims a little less.
+  const [bx, bz] = [shape.brim[0] * 0.86, shape.brim[1] * 0.86];
   const base = CHIN + HAT_LINE * HEIGHT;
   const roomy = look.hairStyle === 'shaved' ? 0 : 0.004;
   const [cx, cz] = [0.076 + roomy, 0.096 + roomy];
@@ -1003,9 +1160,9 @@ function buildHat(b: GeometryBuilder, look: Look): void {
     const sag = (c > 0 ? shape.dip[0] : shape.dip[1]) * c * c * far ** 1.7;
     const curl = shape.curl * Math.abs(s) ** 2.2 * far ** 2;
     const wave = (shape.worn ?? 0) * Math.sin(a * 3 + 1) * 0.007 * far;
-    return place(new THREE.Vector3(x, curl - sag + wave - (inside ? 0.0055 : 0), z));
+    return place(new THREE.Vector3(x, curl - sag + wave - (inside ? 0.009 : 0), z));
   };
-  const rim = cloth(32, 4, brim);
+  const rim = cloth(32, 4, brim, true);
   b.add(rim.outer, look.hat, felt);
   b.add(rim.lining, mix(look.hat, '#120a08', 0.35), felt);
   b.add(rim.edge, mix(look.hat, '#120a08', 0.25), felt);
@@ -1143,6 +1300,7 @@ export function characterTemplate(appearance: Appearance): THREE.Group {
   const trunk = new Trunk(look);
   const b = new GeometryBuilder();
   b.grade = grade(look);
+  b.soft = 0.85;
   buildTrunk(b, look, trunk);
   buildVest(b, look, trunk);
   buildExtras(b, look, trunk);
@@ -1157,6 +1315,8 @@ export function characterTemplate(appearance: Appearance): THREE.Group {
   buildHead(b, look, appearance.face);
   buildLongHair(b, look);
   buildHat(b, look);
+
+  b.warp(stylize(look.shoulders));
 
   const root = new THREE.Group();
   root.name = `character-${appearance.character}`;

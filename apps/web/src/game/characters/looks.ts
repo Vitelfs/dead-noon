@@ -53,6 +53,8 @@ export type Coat = 'duster' | 'frock' | 'leather' | 'jacket' | 'gown' | 'poncho'
 export interface Look {
   face: Face;
   hairStyle: HairStyle;
+  /** Shows the hair, until another hat is chosen. */
+  bareheaded?: boolean;
   hat: string;
   hatBand: string;
   hatShape: HatShape;
@@ -62,7 +64,7 @@ export interface Look {
   vest: string | null;
   vestFabric: Fabric;
   scarf: string | null;
-  scarfStyle: 'bandana' | 'loose' | 'cravat' | 'tie';
+  scarfStyle: 'bandana' | 'loose' | 'cravat' | 'tie' | 'cowl';
   pants: string;
   pantsFabric: Fabric;
   boots: string;
@@ -178,7 +180,7 @@ const BASE = {
 } satisfies Partial<Look>;
 
 export const LOOKS: Record<CharacterId, Look> = {
-  // Range rider: chaps, sleeves for work, sun on the face.
+  // Range rider: red cowl, long gloves, and hair that no hat ever tamed.
   cowboy: {
     ...BASE,
     face: {
@@ -201,14 +203,17 @@ export const LOOKS: Record<CharacterId, Look> = {
     hat: '#8a5c34',
     hatBand: '#3a2114',
     hatShape: HATS.cattleman,
-    shirt: '#d9c8a2',
+    bareheaded: true,
+    shirt: '#e9dcc0',
     vest: '#5f3a22',
     vestFabric: 'worn',
-    scarf: '#b03a22',
-    pants: '#485c74',
-    boots: '#5b341d',
-    leather: '#6e4122',
-    chaps: '#a4713f',
+    scarf: '#c0301f',
+    scarfStyle: 'cowl',
+    pants: '#3f62a0',
+    boots: '#6d3d22',
+    leather: '#7a4524',
+    metal: '#e0a63a',
+    gloves: '#5f3420',
   },
   // The law: gold star, clean clothes, chin up.
   sheriff: {
@@ -390,6 +395,7 @@ export const LOOKS: Record<CharacterId, Look> = {
     hatShape: { ...HATS.trail, feather: '#c9bda2' },
     shirt: '#77726a',
     shirtFabric: 'worn',
+    scarfStyle: 'loose',
     vest: '#40352c',
     vestFabric: 'stripes',
     scarf: '#4d4034',
@@ -437,6 +443,7 @@ export const LOOKS: Record<CharacterId, Look> = {
     pants: '#77593a',
     boots: '#8f4526',
     leather: '#56301a',
+    chaps: '#b98350',
     gloves: '#7a4a28',
     build: 0.86,
     shoulders: 0.9,
@@ -546,6 +553,7 @@ export const LOOKS: Record<CharacterId, Look> = {
     shirt: '#c9b48c',
     vest: null,
     scarf: '#d0772f',
+    scarfStyle: 'loose',
     pants: '#57583f',
     boots: '#6d3f21',
     leather: '#6a4021',
@@ -696,5 +704,6 @@ export function lookOf(a: Appearance): Look {
     ...(base.chaps && outfit.leather && { chaps: outfit.leather }),
     face: a.face === 'beard' ? { ...base.face, facialHair: 'full' } : base.face,
     hatShape: hat ?? base.hatShape,
+    bareheaded: base.bareheaded && !hat,
   };
 }

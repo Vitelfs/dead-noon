@@ -1,4 +1,11 @@
-import { CHARACTER_IDS, OUTLAW_LIMITS, OUTLAW_MAP_IDS, OUTLAW_MODES } from '@dead-noon/shared-types';
+import {
+  BOT_LEVELS,
+  CHARACTER_IDS,
+  GUN_IDS,
+  OUTLAW_LIMITS,
+  OUTLAW_MAP_IDS,
+  OUTLAW_MODES,
+} from '@dead-noon/shared-types';
 import { z } from 'zod';
 
 /** Messages of an Outlaw room. Clock, probe and events use the same names as in the duel. */
@@ -38,5 +45,14 @@ export const outlawSettingsSchema = z.strictObject({
 });
 export const OUTLAW_TEAM = 'TEAM';
 export const outlawTeamSchema = z.strictObject({ team: z.union([z.literal(1), z.literal(2)]) });
+/** Gun of the next life. */
+export const OUTLAW_GUN = 'GUN';
+export const outlawGunSchema = z.strictObject({ gun: z.enum(GUN_IDS) });
+/** The host fills the town: a level brings a bot in, and an id sends it away. */
+export const OUTLAW_BOT = 'BOT';
+export const outlawBotSchema = z.union([
+  z.strictObject({ level: z.enum(BOT_LEVELS) }),
+  z.strictObject({ remove: z.string().max(40) }),
+]);
 export const outlawReadySchema = z.strictObject({ ready: z.boolean() });
 export const outlawCharacterSchema = z.strictObject({ character: z.enum(CHARACTER_IDS) });

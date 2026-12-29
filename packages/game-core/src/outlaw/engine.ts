@@ -1,7 +1,9 @@
 import {
   AMMO_TYPES,
   type AmmoType,
+  type BotLevel,
   type BodyPart,
+  CHARACTER_IDS,
   type CharacterId,
   type Cosmetics,
   type GunId,
@@ -26,9 +28,12 @@ import {
   addReserve,
   type Command,
   createActor,
+  equip,
   eyePoint,
+  firedLeft,
   gunIn,
   heldGun,
+  isTwin,
   poseOf,
   raiseGun,
   recoilOf,
@@ -40,6 +45,7 @@ import {
   stepActor,
 } from './actor.ts';
 import { type BodyAt, castBody } from './body.ts';
+import { BOT_NAMES, OutlawBot } from './bot.ts';
 import { DynamiteSystem } from './dynamite.ts';
 import { GUNS, pelletDamage, STARTER } from './guns.ts';
 import { findTarget } from './interaction.ts';
@@ -47,7 +53,7 @@ import { type LootDemand, LootSystem } from './loot.ts';
 import { createWorld, outlawMap } from './maps.ts';
 import { defaultSettings, OUTLAW_MODE_RULES, type OutlawMode, rankOutlaws } from './modes.ts';
 import type { OutlawMap } from './plan.ts';
-import { OUTLAW_RULES, type OutlawRules } from './rules.ts';
+import { OUTLAW_MAX_PLAYERS, OUTLAW_RULES, type OutlawRules } from './rules.ts';
 import type { World } from './world.ts';
 
 const BULLET_RANGE = 160;
@@ -76,6 +82,9 @@ interface Player {
   /** Ticks that this player may still simulate: one per tick of the server, with a small reserve. */
   credit: number;
   history: (BodyAt & { t: number })[];
+  /** Gun to be born with. */
+  loadout: GunId;
+  bot: OutlawBot | null;
 }
 
 export interface OutlawEngineOptions {
@@ -111,6 +120,7 @@ export class OutlawEngine {
   #spawnUsed = new Map<number, number>();
   #rng: Rng;
   #now = 0;
+  #nextBot = 0;
 
   constructor(options: OutlawEngineOptions) {
     this.rules = options.rules ?? OUTLAW_RULES;
@@ -134,10 +144,10 @@ export class OutlawEngine {
 
   /** The one who has been here for longest decides what is played. */
   get hostId(): string {
-    return (
-      [...this.#players.values()].find((p) => p.connected)?.id ?? this.#players.keys().next().value ?? ''
-    );
+    return this.#people().find((p) => p.connected)?.id ?? this.#people()[0]?.id ?? '';
   }
+
+  #people = () => [...this.#players.values()].filter((p) => !p.bot);
 
   changeSettings(id: string, settings: OutlawMatchSettings): void {
     if (this.phase !== 'LOBBY' || id !== this.hostId) return;
@@ -149,7 +159,7 @@ export class OutlawEngine {
       if (this.mode.teams) for (const p of this.#players.values()) p.team = this.#smallerTeam();
     }
     // Nobody is ready for something they have not seen.
-    for (const p of this.#players.values()) p.ready = false;
+    for (const p of this.#players.values()) p.ready = p.bot !== null;
   }
 
   chooseTeam(id: string, team: 1 | 2): void {
@@ -164,11 +174,47 @@ export class OutlawEngine {
 
   // ---------------------------------------------------------------- people
 
+  /** Only the host brings in and sends away players that the server moves, and only before a match. */
+  addBot(by: string, level: BotLevel, now: number): void {
+    if (this.phase !== 'LOBBY' || by !== this.hostId || this.#players.size >= OUTLAW_MAX_PLAYERS) return;
+    this.#nextBot += 1;
+    const id = `bot-${this.#nextBot}`;
+    const taken = new Set([...this.#players.values()].map((p) => p.name));
+    const names = BOT_NAMES.filter((n) => !taken.has(n));
+    const name = names[Math.floor(this.#rng() * names.length)] ?? id;
+    // Nobody looks like somebody else: there are more characters than places.
+    const worn = new Set([...this.#players.values()].map((p) => p.character));
+    const free = CHARACTER_IDS.filter((c) => !worn.has(c));
+    const character = free[Math.floor(this.#rng() * free.length)]!;
+    this.addPlayer({ id, name, character }, now);
+    const bot = this.#players.get(id)!;
+    bot.bot = new OutlawBot(level, this.#rng);
+    bot.ready = true;
+  }
+
+  removeBot(by: string, id: string, now: number): void {
+    if (this.phase === 'LOBBY' && by === this.hostId && this.#players.get(id)?.bot)
+      this.removePlayer(id, now);
+  }
+
+  /** Taken to the next life, or used at once by who has not started to fight. */
+  chooseGun(id: string, gun: GunId): void {
+    const p = this.#players.get(id);
+    if (!p) return;
+    p.loadout = gun;
+    if (p.alive && this.phase === 'COUNTDOWN') equip(p.actor, gun, this.rules);
+  }
+
   addPlayer(
     p: { id: string; name: string; character: CharacterId; cosmetics?: Cosmetics | undefined },
     now: number,
   ): void {
     this.#now = now;
+    // People have priority over bots.
+    if (this.#players.size >= OUTLAW_MAX_PLAYERS) {
+      const bot = [...this.#players.values()].findLast((x) => x.bot);
+      if (bot) this.removePlayer(bot.id, now);
+    }
     const player: Player = {
       ...p,
       cosmetics: p.cosmetics ?? DEFAULT_COSMETICS,
@@ -189,6 +235,8 @@ export class OutlawEngine {
       queue: [],
       credit: 0,
       history: [],
+      loadout: STARTER,
+      bot: null,
     };
     this.#players.set(p.id, player);
     // The town stays open: whoever arrives late joins the fight right away.
@@ -287,6 +335,8 @@ export class OutlawEngine {
     for (const p of this.#players.values()) this.#skipQueue(p);
     const players = [...this.#players.values()].filter((p) => p.connected);
     if (!this.#enough() || players.length < MIN_PLAYERS || !players.every((p) => p.ready)) return;
+    // Bots do not play by themselves.
+    if (players.every((p) => p.bot) && this.#people().length) return;
     this.round = 1;
     this.teamRounds = [0, 0];
     for (const p of this.#players.values()) p.kills = p.deaths = p.roundsWon = 0;
@@ -318,7 +368,7 @@ export class OutlawEngine {
     this.loot.clear();
     this.dynamite.clear();
     for (const p of this.#players.values()) {
-      p.ready = false;
+      p.ready = p.bot !== null;
       p.alive = false;
     }
   }
@@ -399,6 +449,7 @@ export class OutlawEngine {
 
   #tickPlayers(now: number): void {
     const { maxBacklog } = this.rules;
+    if (this.phase === 'PLAYING') this.#moveBots(now);
     for (const p of this.#players.values()) {
       if (!p.alive) {
         this.#skipQueue(p);
@@ -422,6 +473,22 @@ export class OutlawEngine {
     for (const { alive, actor: a, history } of this.#players.values()) {
       if (alive) history.push({ t: now, x: a.x, y: a.y, z: a.z, yaw: a.yaw, eye: a.eye });
       while (history.length && history[0]!.t < now - this.rules.maxRewindMs - 100) history.shift();
+    }
+  }
+
+  #moveBots(now: number): void {
+    for (const p of this.#players.values()) {
+      if (!p.bot || !p.alive) continue;
+      const enemies = [...this.#players.values()].filter((o) => o.alive && this.mode.hostile(p, o));
+      const command = p.bot.think({
+        me: p.actor,
+        enemies: enemies.map((o) => ({ id: o.id, actor: o.actor, shielded: o.shieldUntil > now })),
+        items: this.loot.items,
+        map: this.map,
+        world: this.world,
+        rules: this.rules,
+      });
+      p.queue.push({ command: { ...command, seq: p.lastSeq + 1 }, viewTime: now });
     }
   }
 
@@ -495,7 +562,7 @@ export class OutlawEngine {
         distance: end,
       });
     }
-    this.#events.push({ type: 'SHOT', playerId: p.id, gun: gun.id, from, impacts });
+    this.#events.push({ type: 'SHOT', playerId: p.id, gun: gun.id, left: firedLeft(a), from, impacts });
     for (const [victim, { damage, zone, part, distance }] of hits) {
       const severed: BodyPart[] = part === 'torso' ? [] : [part];
       // A whole load of shot from close by does not leave anyone in one piece.
@@ -554,6 +621,7 @@ export class OutlawEngine {
     if (damage <= 0) return;
     victim.actor.health -= damage;
     victim.actor.heal = 0;
+    if (shooter !== victim) victim.bot?.hurt(source);
     const killed = victim.actor.health <= 0;
     if (shooter !== victim)
       this.#events.push({ type: 'HIT', to: shooter.id, zone: how.zone, damage, killed });
@@ -585,38 +653,39 @@ export class OutlawEngine {
 
   // ---------------------------------------------------------------- items and doors
 
-  /** Special guns change hands; the one everybody is born with vanishes with its owner. */
+  /** Whatever was in the hands stays there, for anyone who wants a pair. */
   #dropGuns({ actor: a }: Player): void {
-    for (const slot of [0, 1]) {
-      const gun = gunIn(a, slot);
-      if (gun && gun !== STARTER) this.#leave(a, gun, roundsIn(a, slot));
-      setGun(a, slot, null, 0);
-    }
+    this.#putDown(a, a.slot);
+    for (const slot of [0, 1]) setGun(a, slot, null, 0);
   }
 
-  #leave(a: Actor, gun: GunId, rounds: number): void {
+  #leave(a: Actor, gun: GunId, rounds: number, aside = 0): void {
     // On the floor below, even when dropped in the middle of a jump.
     const y = this.world.floor(a.x, a.z, 0.2, a.y + 0.1);
-    this.loot.drop(gun, rounds, [a.x, y, a.z], this.#now);
+    this.loot.drop(gun, rounds, [a.x + aside, y, a.z], this.#now);
     this.#events.push({ type: 'NOISE', sound: 'drop', at: [a.x, y, a.z], radius: 18 });
   }
 
-  /** The starter gives its rounds back first, or dying and dropping it would make ammunition. */
   #putDown(a: Actor, slot: number): void {
     const gun = gunIn(a, slot);
     if (!gun) return;
-    let rounds = roundsIn(a, slot);
-    if (gun === STARTER) {
-      addReserve(a, GUNS[gun].ammo, rounds, this.rules);
-      rounds = 0;
-    }
-    this.#leave(a, gun, rounds);
+    const rounds = roundsIn(a, slot);
+    const second = isTwin(a, slot) ? Math.floor(rounds / 2) : 0;
+    this.#leave(a, gun, rounds - second);
+    if (isTwin(a, slot)) this.#leave(a, gun, second, 0.3);
     setGun(a, slot, null, 0);
   }
 
   #dropHeld(p: Player): void {
     const { actor: a } = p;
     const other = a.slot ? 0 : 1;
+    if (isTwin(a)) {
+      // First the one in the other hand.
+      const rounds = roundsIn(a, a.slot);
+      this.#leave(a, heldGun(a).id, Math.floor(rounds / 2));
+      setGun(a, a.slot, heldGun(a).id, Math.ceil(rounds / 2));
+      return raiseGun(a);
+    }
     if (!gunIn(a, other)) return void this.#events.push({ type: 'REFUSED', to: p.id, reason: 'last-gun' });
     this.#putDown(a, a.slot);
     a.slot = other;
@@ -655,8 +724,12 @@ export class OutlawEngine {
     if (item.kind === 'ammo') return addReserve(a, item.type as AmmoType, item.amount, this.rules) > 0;
     const gun = GUNS[item.type as GunId];
     if (gunIn(a, gun.slot) === gun.id) {
-      // Already owned: only what is loaded in it is worth taking.
-      return addReserve(a, gun.ammo, item.amount, this.rules) > 0;
+      // A third one is only worth what is loaded in it.
+      if (isTwin(a, gun.slot)) return addReserve(a, gun.ammo, item.amount, this.rules) > 0;
+      setGun(a, gun.slot, gun.id, roundsIn(a, gun.slot) + item.amount, true);
+      a.slot = gun.slot;
+      raiseGun(a);
+      return true;
     }
     this.#putDown(a, gun.slot);
     setGun(a, gun.slot, gun.id, item.amount);
@@ -694,7 +767,8 @@ export class OutlawEngine {
     const { at, yaw } = this.map.spawns[i]!;
     this.#spawnUsed.set(i, now);
     const { dynamite } = p.actor;
-    p.actor = createActor(this.rules, at[0], at[1], at[2], yaw);
+    if (p.bot) p.loadout = p.bot.reborn();
+    p.actor = createActor(this.rules, at[0], at[1], at[2], yaw, p.loadout);
     p.actor.dynamite = dynamite;
     p.alive = true;
     p.queue.length = 0;
@@ -782,6 +856,8 @@ export class OutlawEngine {
           pitch: a.pitch,
           eye: a.eye,
           gun: heldGun(a).id,
+          loadout: p.loadout,
+          bot: p.bot?.level ?? '',
           pose: poseOf(a),
         };
       }),

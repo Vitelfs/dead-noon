@@ -9,7 +9,7 @@ import { createStump, CUTS, freeze, type Gore } from '../effects/Gore.ts';
 import { Revolver } from '../weapons/buildRevolver.ts';
 import { appearanceKey, type CharacterPart, characterTemplate, OUTLINE } from './buildCharacter.ts';
 import { Liveliness } from './Liveliness.ts';
-import { type BoneName, SOCKETS } from './rig.ts';
+import { ARM, type BoneName, SOCKETS } from './rig.ts';
 
 const DOWN_TO_FORWARD = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 const IDENTITY = new THREE.Quaternion();
@@ -269,7 +269,7 @@ export class Character extends THREE.Group {
     this.updateMatrixWorld(true);
     const p = this.worldToLocal(point.clone());
     // From the shoulder of the gun arm; the character faces +Z, so its right is -X.
-    const [x, y, z] = [p.x + 0.205, p.y - 1.4, p.z];
+    const [x, y, z] = [p.x + ARM.x, p.y - ARM.y, p.z];
     if (this.#aimWeight < 0.95) return this.aimAt(Math.atan2(-x, z), Math.atan2(y, Math.hypot(x, z)));
     // Up close the gun sits visibly above the arm, so the barrel itself is steered to the point.
     if (Math.abs(this.#kick) > 0.02) return;

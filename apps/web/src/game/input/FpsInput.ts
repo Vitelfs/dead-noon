@@ -29,6 +29,8 @@ export class FpsInput {
   onScores: (open: boolean) => void = () => {};
   /** Asked when the wheel turns, because only the game knows which gun is in hand. */
   otherSlot: () => number = () => 0;
+  /** Number keys while there is a list on the screen. Returns whether it took the key. */
+  pick: (n: number) => boolean = () => false;
   #held = 0;
   /** Presses shorter than a tick still count in the next one. */
   #tapped = 0;
@@ -134,6 +136,8 @@ export class FpsInput {
     if (!this.#enabled) return;
     // Crouched, any key is a shortcut of the browser: save, find, bookmark, reload…
     if (e.ctrlKey || e.metaKey || e.altKey) e.preventDefault();
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    if (down && !e.repeat && digit && this.pick(Number(digit[1]))) return e.preventDefault();
     const { keys, crouchToggle } = this.#outlaw;
     const action = (Object.keys(keys) as OutlawAction[]).find((a) => keys[a] === e.code);
     // C also crouches, for browsers where Ctrl plus another key does something else.

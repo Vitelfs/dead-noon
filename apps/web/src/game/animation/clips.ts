@@ -811,13 +811,21 @@ function bake(name: ClipName): THREE.AnimationClip {
     const to = b.pose.offset ?? [0, 0, 0];
     positions.push(
       from[0] + (to[0] - from[0]) * k,
-      HIPS_HEIGHT + from[1] + (to[1] - from[1]) * k,
+      heightOf(from[1] + (to[1] - from[1]) * k),
       from[2] + (to[2] - from[2]) * k,
     );
   }
   tracks.push(new THREE.VectorKeyframeTrack('hips.position', times, positions));
   return new THREE.AnimationClip(name, duration, tracks);
 }
+
+/** The poses were made on longer legs: standing is standing, and the ground is the ground. */
+function heightOf(offset: number): number {
+  const [tall, lying] = [0.94, 0.12];
+  return HIPS_HEIGHT + (offset * (HIPS_HEIGHT - LYING)) / (tall - lying);
+}
+/** Height of the hips of whoever lies on their back. */
+const LYING = 0.15;
 
 const clips = new Map<ClipName, THREE.AnimationClip>();
 

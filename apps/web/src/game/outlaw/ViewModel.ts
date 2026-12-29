@@ -1,4 +1,14 @@
-import { type Actor, GUNS, heldGun, lookDirection, OUTLAW_RULES, type World } from '@dead-noon/game-core';
+import {
+  type Actor,
+  cooldownOf,
+  GUNS,
+  heldGun,
+  isTwin,
+  lookDirection,
+  OUTLAW_RULES,
+  reloadTimeOf,
+  type World,
+} from '@dead-noon/game-core';
 import type { CharacterId, Cosmetics, GunId } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -16,6 +26,9 @@ const smooth = (k: number) => {
   return c * c * (3 - 2 * c);
 };
 const STILL = 0.0001;
+/** Half steps, in radians, for each metre on foot. */
+export const STRIDE = 1.35;
+const PACE = OUTLAW_RULES.move.walk;
 
 /**
  * Hands and gun of the player, in a scene of their own that is drawn over the town. The space is
@@ -33,6 +46,11 @@ export class ViewModel {
   #bones = new Map<BoneName, THREE.Bone>();
   #gun: Gun;
   #mount = new THREE.Group();
+  /** The second one of a pair, in the left hand. */
+  #twin: Gun | null = null;
+  #twinMount = new THREE.Group();
+  #twinKick = 0;
+  #twinAway = 0;
   #roll: THREE.Mesh;
   #shell: THREE.Mesh;
   #stick = dynamiteModel();
@@ -81,14 +99,14 @@ export class ViewModel {
     for (const s of skeletons) if (s !== this.#skeleton) s.dispose();
     // Shoulders below and behind the eyes; the character faces +Z and the view looks to -Z.
     this.#arms.rotation.y = Math.PI;
-    this.#arms.position.set(0, -1.62, 0.1);
+    this.#arms.position.set(0, -1.4, 0.12);
     this.#gun = new Gun(gun, gun === 'revolver' ? this.#finish : 'default');
     this.#mount.add(this.#gun);
     this.#gun.cock();
     const cloth = new THREE.MeshStandardMaterial({ color: '#ece3cc', roughness: 0.95 });
-    this.#roll = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.055, 14), cloth);
+    this.#roll = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 16), cloth);
     this.#shell = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.007, 0.007, 0.04, 8),
+      new THREE.CylinderGeometry(0.012, 0.012, 0.06, 10),
       new THREE.MeshStandardMaterial({ color: '#d3a94f', metalness: 0.6, roughness: 0.35 }),
     );
     this.#roll.visible = this.#shell.visible = this.#stick.visible = false;
@@ -96,6 +114,7 @@ export class ViewModel {
     this.scene.add(
       this.#arms,
       this.#mount,
+      this.#twinMount,
       this.#stick,
       this.#roll,
       this.#shell,
@@ -107,10 +126,15 @@ export class ViewModel {
 
   #bone = (name: BoneName) => this.#bones.get(name)!;
 
-  fire(): void {
+  fire(left = false): void {
     this.#sinceShot = 0;
-    this.#gun.fire();
-    this.#kickSpeed += 13;
+    if (left && this.#twin) {
+      this.#twin.fire();
+      this.#twinKick = 1;
+    } else {
+      this.#gun.fire();
+      this.#kickSpeed += 13;
+    }
     this.flash.intensity = 5;
   }
 
@@ -137,8 +161,8 @@ export class ViewModel {
   }
 
   /** Muzzle as seen on screen, in the space of the main camera. */
-  muzzle(target: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
-    return this.#seen(target, this.#gun.muzzle.getWorldPosition(out));
+  muzzle(target: THREE.Camera, out: THREE.Vector3, left = false): THREE.Vector3 {
+    return this.#seen(target, ((left && this.#twin) || this.#gun).muzzle.getWorldPosition(out));
   }
 
   #seen(target: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
@@ -164,6 +188,17 @@ export class ViewModel {
       this.#mount.add(this.#gun);
       this.#gun.cock();
     }
+    const pair = isTwin(a);
+    if (this.#twin && (!pair || this.#twin.gun !== config.id)) {
+      this.#twin.removeFromParent();
+      this.#twin = null;
+    }
+    if (pair && !this.#twin) {
+      this.#twin = new Gun(config.id, config.id === 'revolver' ? this.#finish : 'default');
+      this.#twinMount.add(this.#twin);
+      this.#twin.cock();
+      this.#twinAway = 1;
+    }
     const gun = this.#gun;
     const amount = motion.weaponMotion;
 
@@ -175,7 +210,7 @@ export class ViewModel {
 
     // Motion
     const pace = Math.hypot(a.vx, a.vz);
-    if (a.grounded) this.#stride += pace * 1.55 * dt;
+    if (a.grounded) this.#stride += pace * STRIDE * dt;
     this.#run += (a.running - this.#run) * ease(9, dt);
     this.#aim += (a.aim - this.#aim) * ease(30, dt);
     this.#fall *= Math.exp(-7 * dt);
@@ -202,9 +237,9 @@ export class ViewModel {
     const aim = this.#aim * (1 - this.#near);
     const hip = 1 - aim;
     const heavy = config.recoil / 0.05;
-    const long = gun.long;
+    const long = gun.long && !pair;
     const run = this.#run;
-    const bob = Math.min(1, pace / 4.3) * amount * (1 - aim * 0.85);
+    const bob = Math.min(1, pace / PACE) * amount * (1 - aim * 0.85);
     const s = Math.sin(this.#stride);
     // The hand draws an eight: once from side to side for every two steps.
     const c = Math.cos(this.#stride * 2);
@@ -212,9 +247,9 @@ export class ViewModel {
 
     const place = this.#mount.position.set(
       // Aiming brings the gun closer to the middle but always under it, so nothing covers the target.
-      THREE.MathUtils.lerp(long ? 0.15 : 0.17, long ? 0.075 : 0.085, aim),
-      THREE.MathUtils.lerp(long ? -0.19 : -0.2, -gun.sight - (long ? 0.085 : 0.075), aim),
-      THREE.MathUtils.lerp(long ? -0.36 : -0.55, long ? -0.33 : -0.52, aim),
+      THREE.MathUtils.lerp(pair ? 0.27 : long ? 0.17 : 0.2, pair ? 0.2 : long ? 0.085 : 0.1, aim),
+      THREE.MathUtils.lerp(long ? -0.25 : -0.29, -gun.sight - (long ? 0.085 : 0.075), aim),
+      THREE.MathUtils.lerp(gun.long ? -0.4 : -0.6, gun.long ? -0.37 : -0.57, aim),
     );
     const angle = this.#mount.rotation.set(0, Math.PI, 0, 'YXZ');
     angle.y += hip * 0.035 + aim * 0.05;
@@ -263,8 +298,25 @@ export class ViewModel {
     angle.x += equip * 0.8;
 
     this.#handle(a, gun, dt);
+    this.#pair(a, dt);
     this.#hands(a, gun, dt, amount);
     gun.update(dt);
+    this.#twin?.update(dt);
+  }
+
+  /** The left hand mirrors the right one, with a recoil and a step of its own. */
+  #pair(a: Actor, dt: number): void {
+    this.#twinKick *= Math.exp(-11 * dt);
+    const busy = a.toss > 0 || a.heal > 0 || this.#push > 0 || this.#grab > 0 ? 1 : 0;
+    this.#twinAway += (busy - this.#twinAway) * ease(busy ? 20 : 9, dt);
+    const twin = this.#twin;
+    if (!twin) return;
+    const [from, turn] = [this.#mount.position, this.#mount.rotation];
+    const kick = this.#twinKick - this.#kick * 0.9;
+    const swing = Math.sin(this.#stride) * this.#run;
+    this.#twinMount.position.set(-from.x, from.y - this.#twinAway * 0.5, from.z + swing * 0.12 + kick * 0.06);
+    this.#twinMount.rotation.set(turn.x - kick * 0.14, Math.PI * 2 - turn.y, -turn.z, 'YXZ');
+    twin.visible = this.#twinAway < 0.9;
   }
 
   #supportAt = new THREE.Vector3();
@@ -281,7 +333,9 @@ export class ViewModel {
     this.#shell.visible = false;
     let free = 0;
 
-    const cycle = this.#sinceShot / config.cooldown;
+    const cooldown = cooldownOf(a);
+    const pair = this.#twin !== null;
+    const cycle = this.#sinceShot / cooldown;
     if (config.animation === 'lever' && cycle > 0.22 && cycle < 0.85) {
       lever = bump((cycle - 0.22) / 0.63);
       place.y -= lever * 0.03;
@@ -290,33 +344,37 @@ export class ViewModel {
     }
     if (config.animation === 'handgun' && cycle > 0.35 && cycle < 0.8)
       angle.x -= bump((cycle - 0.35) / 0.45) * 0.08;
-    if (this.#sinceShot > config.cooldown * 0.6 && this.#sinceShot - dt <= config.cooldown * 0.6) gun.cock();
+    if (this.#sinceShot > cooldown * 0.6 && this.#sinceShot - dt <= cooldown * 0.6) {
+      gun.cock();
+      this.#twin?.cock();
+    }
 
     if (a.reload > 0) {
-      const total = config.reloadTime;
-      // Each round, or the whole load, is one trip of the hand from the belt to the gun.
-      const k = 1 - Math.min(1, a.reload / total);
-      const tilt = config.reloadsAll ? smooth(Math.min(k, 1 - k) * 6) : 1;
+      // The whole load is two trips of the hand from the belt to the gun.
+      const k = 1 - Math.min(1, a.reload / reloadTimeOf(a));
+      const tilt = smooth(Math.min(k, 1 - k) * 6);
       this.#tilt += (tilt - this.#tilt) * ease(12, dt);
-      const trip = config.reloadsAll
-        ? smooth(1 - Math.abs(k - 0.5) * 2.4)
-        : smooth(1 - Math.abs(k - 0.5) * 2);
-      const belt = new THREE.Vector3(0.1, -0.24, 0.02);
+      const trip = smooth(Math.abs(Math.sin(k * Math.PI * 2)) * 1.25);
+      const belt = new THREE.Vector3(0.12, -0.3, 0.02);
       const breech = {
-        handgun: new THREE.Vector3(0.05, 0.05, 0.09),
-        lever: new THREE.Vector3(0.05, 0.04, 0.12),
-        break: new THREE.Vector3(0.03, 0.12, 0.07),
+        handgun: new THREE.Vector3(0.09, 0.09, 0.1),
+        lever: new THREE.Vector3(0.09, 0.06, 0.11),
+        break: new THREE.Vector3(0.05, 0.17, 0.07),
         muzzle: new THREE.Vector3(0.02, 0.1, 0.5),
       }[config.animation];
       at.copy(belt).lerp(breech, trip);
       free = 1;
       if (config.animation === 'break') open = tilt;
       if (config.animation === 'handgun') open = this.#tilt;
-      this.#shell.visible = k > 0.15 && k < 0.6;
+      this.#shell.visible = !pair && k > 0.08 && k < 0.92;
     } else this.#tilt += (0 - this.#tilt) * ease(10, dt);
 
     const t = this.#tilt;
-    if (t > 0.01) {
+    if (t > 0.01 && pair) {
+      // Both go down to the belt and come back loaded.
+      place.y -= t * 0.2;
+      angle.x += t * 0.75;
+    } else if (t > 0.01) {
       const [px, py, pz, rx, ry, rz] = {
         handgun: [-0.04, 0.03, 0.06, -0.55, -0.35, -0.55],
         lever: [-0.05, 0.02, 0.02, -0.12, -0.35, -0.75],
@@ -331,6 +389,7 @@ export class ViewModel {
       angle.z += rz * t;
     }
     gun.pose(lever, open);
+    this.#twin?.pose(lever, open);
 
     if (this.#grab > 0) {
       this.#grab += dt / 0.4;
@@ -358,7 +417,9 @@ export class ViewModel {
     this.#mount.position.y -= Math.min(1, throwing * 1.6) * 0.09;
     this.#mount.rotation.z -= throwing * 0.2;
     this.scene.updateMatrixWorld(true);
-    closeHands(this.#bone, 62, gun.long ? 38 + this.#free * 18 : 58);
+    const twin = this.#twin;
+    const long = gun.long && !twin;
+    closeHands(this.#bone, 62, long ? 38 + this.#free * 18 : 58);
     const grip = gripHand(gun, this.#bone);
     if (heal > 0.01) {
       const wrist = new THREE.Vector3(0.13, -0.15, -0.4);
@@ -366,15 +427,15 @@ export class ViewModel {
       grip.hand.slerp(WRAPPED, heal);
     }
     reach(this.#bone, 'R', grip.wrist, grip.hand, RIGHT_ELBOW, true);
-    const support = supportHand(gun, this.#supportAt, gun.long);
-    if (gun.long && this.#free > 0.01) {
+    const support = supportHand(gun, this.#supportAt, long);
+    if (long && this.#free > 0.01) {
       // A hand that carries something has its back to the player.
       const loading = supportHand(gun, this.#supportAt, false);
       support.wrist.lerp(loading.wrist, this.#free);
       support.hand.slerp(loading.hand, this.#free);
     }
     // Handguns are fired with one hand from the hip; the other joins to aim or to load.
-    const joined = gun.long ? 1 : Math.max(this.#aim, this.#free);
+    const joined = long ? 1 : Math.max(this.#aim, this.#free);
     if (joined < 1) support.wrist.lerp(AWAY, (1 - joined) ** 1.5);
     if (joined < 1 && this.#run > 0.05) {
       // The other arm shows up at the end of every swing.
@@ -382,6 +443,11 @@ export class ViewModel {
       const wrist = new THREE.Vector3(-0.27, -0.36 + swing * 0.12, -0.24 - swing * 0.16);
       support.wrist.lerp(wrist, this.#run * (1 - joined));
       support.hand.slerp(RUNNING, this.#run * (1 - joined));
+    }
+    if (twin && this.#twinAway < 0.98) {
+      const hold = gripHand(twin, this.#bone, 'L');
+      support.wrist.copy(hold.wrist);
+      support.hand.copy(hold.hand);
     }
     if (this.#push > 0) {
       // A palm against whatever is in front.
@@ -399,7 +465,7 @@ export class ViewModel {
       support.hand.slerp(WINDING, heal);
     }
     reach(this.#bone, 'L', support.wrist, support.hand, LEFT_ELBOW, true);
-    const palm = this.#bone('handL').localToWorld(new THREE.Vector3(-0.045, -0.085, 0));
+    const palm = this.#bone('handL').localToWorld(new THREE.Vector3(-0.07, -0.13, 0));
     this.#roll.visible = heal > 0.5;
     this.#stick.position.copy(palm);
     this.#bone('handL').getWorldQuaternion(this.#stick.quaternion).multiply(ACROSS);

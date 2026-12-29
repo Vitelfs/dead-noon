@@ -22,11 +22,11 @@ const STILL: Rules = {
   ...DEFAULT_RULES,
   aim: { ...DEFAULT_RULES.aim, baseSway: 0, instabilitySway: 0, instabilitySpread: 0 },
 };
-const HEAD = anglesTo(DUSTFALL, 0, 1.67);
-const TORSO = anglesTo(DUSTFALL, 0, 1.2);
+const HEAD = anglesTo(DUSTFALL, 0, 1.55);
+const TORSO = anglesTo(DUSTFALL, 0, 1);
 const LEG = anglesTo(DUSTFALL, 0.2, 0.4);
 /** The raised gun arm: 0.6 m nearer than the body, hence the scaled offsets. */
-const GUN_ARM = anglesTo(DUSTFALL, -0.21, 1.41);
+const GUN_ARM = anglesTo(DUSTFALL, -0.28, 1.18);
 const OFF_ARM = anglesTo(DUSTFALL, 0.31, 1.05);
 const MISS = anglesTo(DUSTFALL, 1.5, 1.2);
 

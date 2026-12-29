@@ -5,5 +5,6 @@ export * from './interaction.ts';
 export * from './maps.ts';
 export * from './modes.ts';
 export * from './plan.ts';
+export * from './nav.ts';
 export * from './rules.ts';
 export * from './world.ts';

@@ -12,8 +12,10 @@ import {
 import { useMatch } from '../stores/match.ts';
 import { usePreferences } from '../stores/settings.ts';
 import { CentreDot, CrosshairMark } from './CrosshairMark.tsx';
+import { GunPicker } from './GunPicker.tsx';
 import {
   AMMO_NAMES,
+  BOT_NAMES,
   GUN_NAMES,
   keyName,
   OUTLAW_MODE_NAMES,
@@ -91,12 +93,18 @@ function Reticle() {
   );
 }
 
-function hintText(t: TargetHint, gun: GunId, otherGun: GunId | null): string {
+/** Name of what is carried, alone or as a pair. */
+const carried = (gun: GunId, twin: boolean) => (twin ? `Par: ${GUN_NAMES[gun]}` : GUN_NAMES[gun]);
+
+function hintText(t: TargetHint, { gun, otherGun, twin, otherTwin }: OutlawUi): string {
   if (t.kind === 'door') return t.open ? 'Fechar' : 'Abrir';
   if (t.kind === 'bandage') return 'Pegar bandagem';
   if (t.kind === 'ammo') return `${AMMO_NAMES[t.type]} (${t.amount})`;
   const id = t.type as GunId;
-  if (id === gun || id === otherGun) return `Pegar munição: ${GUN_NAMES[id]}`;
+  if (id === gun || id === otherGun)
+    return (id === gun ? twin : otherTwin)
+      ? `Pegar munição: ${GUN_NAMES[id]}`
+      : `${GUN_NAMES[id]}: uma em cada mão, com menos precisão`;
   const replaced = [gun, otherGun].find((g) => g && GUNS[g].slot === GUNS[id].slot);
   const swap = replaced ? `, no lugar de ${GUN_NAMES[replaced]}` : '';
   return `${GUN_NAMES[id]} (${plural(t.amount, 'bala', 'balas')})${swap}`;
@@ -113,7 +121,7 @@ function Prompt({ ui }: { ui: OutlawUi }) {
           <kbd className="grid min-w-8 place-items-center border-2 border-bone/80 bg-ink/70 px-1.5 font-sans text-lg leading-7 font-bold">
             {keyName(key)}
           </kbd>
-          {hintText(ui.target, ui.gun, ui.otherGun)}
+          {hintText(ui.target, ui)}
         </p>
       )}
       {fresh && note && <p className="on-scene text-xl font-semibold text-brass">{note.text}</p>}
@@ -200,25 +208,20 @@ function Vitals({ ui }: { ui: OutlawUi }) {
 }
 
 function Weapon({ ui }: { ui: OutlawUi }) {
-  const { capacity } = GUNS[ui.gun];
   const throwKey = usePreferences((s) => s.settings.outlaw.keys.dynamite);
   const empty = ui.rounds + ui.reserve === 0;
   return (
     <div className="on-scene absolute right-6 bottom-6 text-right">
       <p className="text-xl font-semibold" data-testid="gun">
-        {GUN_NAMES[ui.gun]}
+        {carried(ui.gun, ui.twin)}
       </p>
       <div className="mt-1 flex items-end justify-end gap-3">
-        <span className="mb-1.5 flex gap-1" aria-hidden>
-          {Array.from({ length: capacity }, (_, i) => (
-            <i
-              key={i}
-              className={cn(
-                'h-5 w-2 rounded-t-full border border-brass ring-1 ring-ink/60',
-                i < ui.rounds ? 'bg-brass' : 'bg-ink/40',
-              )}
-            />
-          ))}
+        {/* Too many rounds to draw one by one. */}
+        <span className="mb-2 flex h-2.5 w-32 justify-end bg-ink/60 ring-1 ring-ink/70" aria-hidden>
+          <i
+            className={cn('h-full', ui.rounds > ui.capacity * 0.2 ? 'bg-brass' : 'bg-ember')}
+            style={{ width: `${(ui.rounds / ui.capacity) * 100}%` }}
+          />
         </span>
         <span
           className={cn('font-display text-5xl leading-none', empty && 'text-ember')}
@@ -237,7 +240,9 @@ function Weapon({ ui }: { ui: OutlawUi }) {
           <i key={i} className="h-5 w-2 bg-ember ring-1 ring-ink/70" aria-hidden />
         ))}
       </p>
-      <p className="mt-1 text-lg text-bone/75">{ui.otherGun ? GUN_NAMES[ui.otherGun] : 'Outra mão vazia'}</p>
+      <p className="mt-1 text-lg text-bone/75">
+        {ui.otherGun ? carried(ui.otherGun, ui.otherTwin) : 'Sem outra arma'}
+      </p>
     </div>
   );
 }
@@ -347,11 +352,14 @@ export function Scoreboard({ ui, title }: { ui: OutlawUi; title?: string }) {
             <tr className={cn(p.id === ui.localId && 'text-brass')}>
               <th scope="row" className="max-w-52 truncate py-1 text-left font-semibold">
                 {p.name}
+                {p.bot && <span className="text-lg font-medium text-bone/70"> (bot)</span>}
               </th>
               {several && !teams && <td className="text-right">{p.roundsWon}</td>}
               <td className="text-right font-bold">{whole ? p.kills : p.roundKills}</td>
               <td className="text-right">{p.deaths}</td>
-              <td className="text-right text-lg text-bone/75">{p.connected ? `${p.pingMs} ms` : 'caiu'}</td>
+              <td className="text-right text-lg text-bone/75">
+                {p.bot ? BOT_NAMES[p.bot] : p.connected ? `${p.pingMs} ms` : 'caiu'}
+              </td>
             </tr>
           </Fragment>
         ))}
@@ -397,7 +405,7 @@ function Fallen({ ui }: { ui: OutlawUi }) {
   const me = ui.players.find((p) => p.id === ui.localId);
   return (
     <div
-      className="absolute inset-0 flex flex-col items-center justify-end bg-linear-to-t from-ink/85 via-ink/25 to-transparent pb-[12dvh] text-center"
+      className="absolute inset-0 flex flex-col items-center justify-end bg-linear-to-t from-ink/85 via-ink/25 to-transparent pb-[7dvh] text-center"
       role="status"
       data-testid="fallen"
     >
@@ -419,6 +427,8 @@ function Fallen({ ui }: { ui: OutlawUi }) {
           `${plural(me.roundKills, 'eliminação', 'eliminações')}, ${plural(me.deaths, 'morte', 'mortes')}. `}
         {ui.respawnIn > 0 ? `De volta em ${ui.respawnIn}` : 'Voltando…'}
       </p>
+      <p className="on-scene mt-4 mb-2 text-lg">Voltar com qual arma?</p>
+      <GunPicker value={ui.loadout} className="px-6" />
     </div>
   );
 }
@@ -457,7 +467,7 @@ export function OutlawHud({ ui }: { ui: OutlawUi }) {
       {!countdown && <Score ui={ui} />}
       <KillFeed kills={kills} />
       {countdown && (
-        <div className="absolute inset-x-0 top-[24%] text-center" role="status">
+        <div className="absolute inset-x-0 top-[14%] text-center" role="status">
           <p className="on-scene text-2xl">
             {settings.rounds > 1 && `Round ${ui.round} de ${settings.rounds}. `}
             {OUTLAW_MODE_NAMES[settings.mode].name} até {settings.killLimit} eliminações
@@ -468,6 +478,7 @@ export function OutlawHud({ ui }: { ui: OutlawUi }) {
           <p key={ui.secondsLeft} className="stamp on-scene mt-2 font-display text-8xl leading-none">
             {ui.secondsLeft}
           </p>
+          <GunPicker value={ui.loadout} className="mt-4 px-6" />
         </div>
       )}
       {!ui.alive && !countdown && !over && <Fallen ui={ui} />}

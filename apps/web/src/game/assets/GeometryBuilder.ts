@@ -59,13 +59,16 @@ export class GeometryBuilder {
   #surface: number[] = [];
   /** Final touch on every vertex colour, for shadows and dirt that depend on the place. */
   grade: ((p: THREE.Vector3, normal: THREE.Vector3, color: THREE.Color) => void) | null = null;
+  /** Least roundness of every piece. Hand-painted characters have no visible facets. */
+  soft = 0;
   /** Applied after each piece's own transform. */
   transform = new THREE.Matrix4();
 
   add(source: THREE.BufferGeometry, color: ColorSource, given: AddOptions = {}): this {
     const options = { ...this.defaults, ...given };
     const { at = [0, 0, 0], rot = [0, 0, 0], scale = 1, vary = 0, faceVary = 0.025, weights } = options;
-    const { tile, roughness = 0.9, metalness = 0, smooth = 0 } = options;
+    const { tile, roughness = 0.9, metalness = 0 } = options;
+    const smooth = Math.max(options.smooth ?? 0, this.soft);
     const s = typeof scale === 'number' ? ([scale, scale, scale] as const) : scale;
     m.compose(
       ab.set(...at).clone(),
@@ -93,7 +96,7 @@ export class GeometryBuilder {
       ab.normalize();
       centroid.copy(v[0]).add(v[1]).add(v[2]).divideScalar(3);
       tmpColor.set(typeof color === 'function' ? color(centroid) : color);
-      tmpColor.multiplyScalar(piece * (1 + (rand() - 0.5) * 2 * faceVary));
+      tmpColor.multiplyScalar(piece * (1 + (rand() - 0.5) * 2 * faceVary * (1 - this.soft)));
       for (let k = 0; k < 3; k++) {
         const p = v[k]!;
         const n = i + (flip ? 2 - k : k);
@@ -137,6 +140,19 @@ export class GeometryBuilder {
 
   cylinder(top: number, bottom: number, h: number, sides: number, color: ColorSource, options?: AddOptions) {
     return this.add(new THREE.CylinderGeometry(top, bottom, h, sides), color, options);
+  }
+
+  /** Moves everything that has bones, all at once. */
+  warp(fn: (p: THREE.Vector3, n: THREE.Vector3, bones: number[], weights: number[]) => void): void {
+    const p = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    for (let i = 0; i < this.#position.length / 3; i++) {
+      p.fromArray(this.#position, i * 3);
+      n.fromArray(this.#normal, i * 3);
+      fn(p, n, this.#skinIndex.slice(i * 4, i * 4 + 4), this.#skinWeight.slice(i * 4, i * 4 + 4));
+      p.toArray(this.#position, i * 3);
+      n.toArray(this.#normal, i * 3);
+    }
   }
 
   /** Builds one geometry per part, sorting each skinned face by the bones that move it. */
@@ -337,12 +353,17 @@ export function cloth(
   cols: number,
   rows: number,
   at: (u: number, v: number, inside: boolean) => THREE.Vector3,
+  /** Goes all the way around, so its sides have no edge. */
+  closed = false,
 ): { outer: THREE.BufferGeometry; lining: THREE.BufferGeometry; edge: THREE.BufferGeometry } {
   const border: [number, number][] = [];
   for (let i = 0; i < cols; i++) border.push([i / cols, 0]);
-  for (let j = 0; j < rows; j++) border.push([1, j / rows]);
-  for (let i = cols; i > 0; i--) border.push([i / cols, 1]);
-  for (let j = rows; j >= 0; j--) border.push([0, j / rows]);
+  if (closed) border.push([1, 0]);
+  else {
+    for (let j = 0; j < rows; j++) border.push([1, j / rows]);
+    for (let i = cols; i > 0; i--) border.push([i / cols, 1]);
+    for (let j = rows; j >= 0; j--) border.push([0, j / rows]);
+  }
   return {
     outer: patch(cols, rows, (u, v) => at(u, v, false)),
     lining: patch(cols, rows, (u, v) => at(1 - u, v, true)),
@@ -351,6 +372,30 @@ export function cloth(
       return at(a, b, v < 0.5);
     }),
   };
+}
+
+/** Thick lock along a path, flattened against whatever it lies on and closed at both ends. */
+export function lock(
+  path: readonly THREE.Vector3[],
+  outward: (p: THREE.Vector3) => THREE.Vector3,
+  width: (k: number) => number,
+  thickness: (k: number) => number,
+  sides = 8,
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3([...path]);
+  const rows = Math.max(5, path.length * 3);
+  return patch(sides, rows, (u, v) => {
+    const p = curve.getPoint(v);
+    const along = curve.getTangent(v);
+    const side = new THREE.Vector3().crossVectors(along, outward(p)).normalize();
+    const out = new THREE.Vector3().crossVectors(side, along).normalize();
+    // Rounded tips.
+    const close = Math.min(1, Math.sqrt(Math.max(0, Math.min(v * rows * 0.7, (1 - v) * rows * 0.45))));
+    const a = -u * Math.PI * 2;
+    return p
+      .addScaledVector(side, Math.cos(a) * width(v) * close)
+      .addScaledVector(out, Math.sin(a) * thickness(v) * close);
+  });
 }
 
 /** Flat strap along a path, with a thickness that lifts it from whatever it lies on. */

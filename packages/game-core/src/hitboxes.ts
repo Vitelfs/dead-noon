@@ -13,20 +13,20 @@ export interface Capsule {
 }
 
 export const HITBOXES: readonly Capsule[] = [
-  { zone: 'head', a: [0, 1.64, 0], b: [0, 1.7, 0], radius: 0.135 },
-  { zone: 'torso', a: [0, 1.0, 0], b: [0, 1.32, 0], radius: 0.2 },
-  { zone: 'gunArm', a: [-0.27, 1.4, 0], b: [-0.34, 0.86, 0], radius: 0.075 },
-  { zone: 'offArm', a: [0.27, 1.4, 0], b: [0.34, 0.86, 0], radius: 0.075 },
-  { zone: 'gunLeg', a: [-0.12, 0.84, 0], b: [-0.27, 0.08, 0], radius: 0.1 },
-  { zone: 'offLeg', a: [0.12, 0.84, 0], b: [0.27, 0.08, 0], radius: 0.1 },
+  { zone: 'head', a: [0, 1.49, 0], b: [0, 1.62, 0], radius: 0.165 },
+  { zone: 'torso', a: [0, 0.82, 0], b: [0, 1.08, 0], radius: 0.24 },
+  { zone: 'gunArm', a: [-0.29, 1.17, 0], b: [-0.37, 0.68, 0], radius: 0.09 },
+  { zone: 'offArm', a: [0.29, 1.17, 0], b: [0.37, 0.68, 0], radius: 0.09 },
+  { zone: 'gunLeg', a: [-0.14, 0.6, 0], b: [-0.25, 0.09, 0], radius: 0.115 },
+  { zone: 'offLeg', a: [0.14, 0.6, 0], b: [0.25, 0.09, 0], radius: 0.115 },
 ];
 
 /** The gun arm while it points at the shooter: from there, a small circle beside the chest. */
 export const AIMED_GUN_ARM: Capsule = {
   zone: 'gunArm',
-  a: [-0.21, 1.4, -0.1],
-  b: [-0.21, 1.41, -0.62],
-  radius: 0.07,
+  a: [-0.27, 1.18, -0.1],
+  b: [-0.27, 1.19, -0.55],
+  radius: 0.09,
 };
 
 export interface TargetPose {

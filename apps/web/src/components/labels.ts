@@ -2,6 +2,7 @@ import { GUNS, WEAPONS, type WeaponConfig } from '@dead-noon/game-core';
 import type {
   ArenaId,
   BotDifficulty,
+  BotLevel,
   CharacterId,
   GameMode,
   GunId,
@@ -44,6 +45,8 @@ export const OUTLAW_MODE_NAMES: Record<OutlawModeId, { name: string; hint: strin
 };
 export const TEAM_NAMES = ['', 'Bando Vermelho', 'Bando Azul'] as const;
 export const TEAM_TEXT = ['', 'text-[#ff7a66]', 'text-[#7ebcf5]'] as const;
+
+export const BOT_NAMES: Record<BotLevel, string> = { easy: 'Fácil', medium: 'Médio', hard: 'Difícil' };
 
 export const MODE_NAMES: Record<GameMode, string> = {
   private: 'Duelo',

@@ -1,11 +1,14 @@
 import { Button, cn, Dialog } from '@dead-noon/ui';
-import type { OutlawMatchSettings } from '@dead-noon/shared-types';
+import { OUTLAW_MAX_PLAYERS } from '@dead-noon/game-core';
+import { BOT_LEVELS, type OutlawMatchSettings } from '@dead-noon/shared-types';
 import { Fragment, useState } from 'react';
 import { useGame } from '../game/useGame.ts';
 import type { OutlawUi } from '../stores/outlaw.ts';
 import { usePreferences } from '../stores/settings.ts';
 import { CharacterPicker } from './Customize.tsx';
+import { GunPicker } from './GunPicker.tsx';
 import {
+  BOT_NAMES,
   CHARACTER_NAMES,
   keyName,
   OUTLAW_MAPS,
@@ -137,9 +140,27 @@ export function OutlawLobby({ ui, onLeave }: { ui: OutlawUi; onLeave: () => void
                     {p.id === ui.localId && <span className="font-medium text-bone/80"> (você)</span>}
                   </span>
                   <span className="text-lg text-bone/80 max-md:hidden">{CHARACTER_NAMES[p.character]}</span>
-                  <span className={cn('ml-auto text-lg font-bold', p.ready ? 'text-brass' : 'text-bone/70')}>
-                    {!p.connected ? 'Reconectando…' : p.ready ? 'Pronto' : 'Escolhendo'}
-                  </span>
+                  {p.bot ? (
+                    <span className="ml-auto flex items-baseline gap-2 text-lg font-bold whitespace-nowrap text-brass">
+                      Bot {BOT_NAMES[p.bot].toLowerCase()}
+                      {host && (
+                        <button
+                          type="button"
+                          aria-label={`Tirar ${p.name}`}
+                          className="px-1.5 text-xl leading-none text-bone/80 hover:text-ember"
+                          onClick={() => game.outlaw?.removeBot(p.id)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </span>
+                  ) : (
+                    <span
+                      className={cn('ml-auto text-lg font-bold', p.ready ? 'text-brass' : 'text-bone/70')}
+                    >
+                      {!p.connected ? 'Reconectando…' : p.ready ? 'Pronto' : 'Escolhendo'}
+                    </span>
+                  )}
                 </li>
               </Fragment>
             ))}
@@ -150,7 +171,24 @@ export function OutlawLobby({ ui, onLeave }: { ui: OutlawUi; onLeave: () => void
                 </Button>
               </li>
             )}
-            <li className="pt-1 text-lg text-bone/80">{ui.players.length} de 8</li>
+            <li className="pt-1 text-lg text-bone/80">
+              {ui.players.length} de {OUTLAW_MAX_PLAYERS}
+            </li>
+            {host && (
+              <li className="flex flex-wrap items-center gap-2 pt-1" role="group" aria-label="Adicionar bot">
+                <span className="text-lg">Adicionar bot</span>
+                {BOT_LEVELS.map((level) => (
+                  <Button
+                    key={level}
+                    className="px-3 py-0.5"
+                    disabled={ui.players.length >= OUTLAW_MAX_PLAYERS}
+                    onClick={() => game.outlaw?.addBot(level)}
+                  >
+                    {BOT_NAMES[level]}
+                  </Button>
+                ))}
+              </li>
+            )}
           </ul>
           {me && (
             <div className="flex w-[min(40rem,46vw)] flex-col items-center gap-3">
@@ -163,6 +201,7 @@ export function OutlawLobby({ ui, onLeave }: { ui: OutlawUi; onLeave: () => void
                   game.outlaw?.character(character);
                 }}
               />
+              <GunPicker value={ui.loadout} />
               <Button
                 variant="primary"
                 onClick={() => {
@@ -175,7 +214,9 @@ export function OutlawLobby({ ui, onLeave }: { ui: OutlawUi; onLeave: () => void
               </Button>
               <p className="on-scene text-lg">
                 {alone
-                  ? 'É preciso mais alguém para começar.'
+                  ? host
+                    ? 'Chame alguém ou adicione um bot para começar.'
+                    : 'É preciso mais alguém para começar.'
                   : settings.mode === 'tdm' && sides < 2
                     ? 'Falta alguém no outro bando.'
                     : 'A partida começa quando todos estiverem prontos.'}

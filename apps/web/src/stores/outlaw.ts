@@ -1,5 +1,6 @@
 import type { Target } from '@dead-noon/game-core';
 import type {
+  BotLevel,
   CharacterId,
   GunId,
   KillTool,
@@ -12,6 +13,8 @@ import type { ConnectionStatus } from './match.ts';
 
 export interface OutlawRow {
   id: string;
+  /** Difficulty of a player that the server moves. */
+  bot: BotLevel | '';
   name: string;
   character: CharacterId;
   team: OutlawTeam;
@@ -47,6 +50,12 @@ export interface OutlawUi {
   health: number;
   gun: GunId;
   otherGun: GunId | null;
+  /** One of them in each hand. */
+  twin: boolean;
+  otherTwin: boolean;
+  /** Gun of the next life. */
+  loadout: GunId;
+  capacity: number;
   rounds: number;
   reserve: number;
   bandages: number;

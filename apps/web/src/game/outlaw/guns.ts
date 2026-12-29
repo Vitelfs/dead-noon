@@ -1,9 +1,11 @@
 import type { AmmoType, GunId, LootItem, WeaponId } from '@dead-noon/shared-types';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FABRICS } from '../assets/fabrics.ts';
 import { type AddOptions, GeometryBuilder, loft } from '../assets/GeometryBuilder.ts';
 import { characterMaterial, outlineMaterial } from '../assets/materials.ts';
-import { Revolver } from '../weapons/buildRevolver.ts';
+import { gunSize, Revolver } from '../weapons/buildRevolver.ts';
 
 const STEEL = { roughness: 0.38, metalness: 0.6, tile: FABRICS.metal } satisfies AddOptions;
 const WOOD = { roughness: 0.55, metalness: 0, tile: FABRICS.leather, smooth: 0.4 } satisfies AddOptions;
@@ -38,6 +40,20 @@ function stock(b: GeometryBuilder, color: string, butt: number, drop: number): v
   );
 }
 
+/** Block with rounded edges, for everything that would be a sharp box of steel. */
+function block(
+  b: GeometryBuilder,
+  size: readonly [number, number, number],
+  color: string,
+  o: AddOptions,
+): void {
+  const g = new RoundedBoxGeometry(...size, 3, Math.min(...size) * 0.34);
+  // Shared corners let the shading go around the edges.
+  g.deleteAttribute('normal');
+  g.deleteAttribute('uv');
+  b.add(mergeVertices(g, 1e-5), color, o);
+}
+
 function forend(b: GeometryBuilder, color: string, from: number, to: number, r: number, y: number): void {
   b.add(
     loft(
@@ -56,17 +72,17 @@ function forend(b: GeometryBuilder, color: string, from: number, to: number, r: 
 
 const BUILDERS: Record<LongGun, () => Partial<Record<Part, GeometryBuilder>>> = {
   rifle: () => {
-    const [wood, steel, brass] = ['#6b3d1f', '#4c5258', '#b98d3f'];
+    const [wood, steel, brass] = ['#80461f', '#6d7784', '#d39c3d'];
     const body = new GeometryBuilder(STEEL);
     stock(body, wood, 0.31, 0.062);
-    body.box(0.03, 0.062, 0.2, brass, { at: [0, 0.045, 0.1] });
-    body.box(0.026, 0.02, 0.17, steel, { at: [0, 0.082, 0.1] });
+    block(body, [0.034, 0.066, 0.2], brass, { at: [0, 0.045, 0.1] });
+    block(body, [0.027, 0.03, 0.18], steel, { at: [0, 0.08, 0.1] });
     body.box(0.004, 0.024, 0.06, steel, { at: [-0.017, 0.055, 0.12] });
     forend(body, wood, 0.2, 0.47, 0.0215, 0.05);
     body.cylinder(0.0105, 0.0125, 0.52, 8, steel, { at: [0, 0.075, 0.44], rot: [90, 0, 0], faceVary: 0.05 });
     body.cylinder(0.0095, 0.0095, 0.46, 8, steel, { at: [0, 0.05, 0.43], rot: [90, 0, 0] });
     body.cylinder(0.006, 0.006, 0.002, 8, '#0c0b0a', { at: [0, 0.075, 0.701], rot: [90, 0, 0] });
-    for (const z of [0.46, 0.64]) body.box(0.03, 0.05, 0.014, steel, { at: [0, 0.063, z] });
+    for (const z of [0.46, 0.64]) block(body, [0.032, 0.054, 0.02], brass, { at: [0, 0.063, z] });
     body.box(0.003, 0.018, 0.012, brass, { at: [0, 0.095, 0.685] });
     for (const x of [-0.006, 0.006]) body.box(0.004, 0.012, 0.01, steel, { at: [x, 0.093, 0.225] });
     body.box(0.006, 0.02, 0.006, steel, { at: [0, 0.006, 0.055], rot: [18, 0, 0] });
@@ -78,15 +94,15 @@ const BUILDERS: Record<LongGun, () => Partial<Record<Part, GeometryBuilder>>> = 
     });
     lever.box(0.008, 0.008, 0.07, brass, { at: [0, -0.006, -0.02] });
     const hammer = new GeometryBuilder(STEEL);
-    hammer.box(0.008, 0.03, 0.01, steel, { at: [0, 0.012, 0] });
-    hammer.box(0.009, 0.007, 0.018, steel, { at: [0, 0.027, -0.007], rot: [-18, 0, 0] });
+    block(hammer, [0.01, 0.03, 0.012], steel, { at: [0, 0.012, 0] });
+    block(hammer, [0.012, 0.01, 0.02], brass, { at: [0, 0.027, -0.007], rot: [-18, 0, 0] });
     return { body, lever, hammer };
   },
   shotgun: () => {
-    const [wood, steel, dark] = ['#5a3018', '#6d747a', '#3b4046'];
+    const [wood, steel, dark] = ['#6e3a1b', '#8f97a1', '#4d5560'];
     const body = new GeometryBuilder(STEEL);
     stock(body, wood, 0.3, 0.07);
-    body.box(0.04, 0.05, 0.12, steel, { at: [0, 0.05, 0.06] });
+    block(body, [0.044, 0.054, 0.13], steel, { at: [0, 0.05, 0.058] });
     body.add(new THREE.TorusGeometry(0.022, 0.0032, 4, 12, Math.PI), dark, {
       at: [0, 0.026, 0.05],
       rot: [180, 90, 0],
@@ -111,11 +127,11 @@ const BUILDERS: Record<LongGun, () => Partial<Record<Part, GeometryBuilder>>> = 
     forend(barrel, wood, 0.02, 0.25, 0.023, 0.008);
     const hammer = new GeometryBuilder(STEEL);
     for (const x of [-0.014, 0.014])
-      hammer.box(0.007, 0.03, 0.009, dark, { at: [x, 0.012, 0], rot: [-16, 0, 0] });
+      block(hammer, [0.009, 0.03, 0.012], dark, { at: [x, 0.012, 0], rot: [-16, 0, 0] });
     return { body, barrel, hammer };
   },
   blunderbuss: () => {
-    const [wood, brass, steel] = ['#4a2713', '#bf9440', '#54585c'];
+    const [wood, brass, steel] = ['#5c3016', '#d9a441', '#6b727b'];
     const body = new GeometryBuilder(STEEL);
     stock(body, wood, 0.27, 0.075);
     forend(body, wood, -0.01, 0.34, 0.0275, 0.042);
@@ -135,12 +151,13 @@ const BUILDERS: Record<LongGun, () => Partial<Record<Part, GeometryBuilder>>> = 
       { ...STEEL, at: [0, 0.066, 0], rot: [90, 0, 0], smooth: 0.5 },
     );
     // Inside of the mouth
-    const mouth = new THREE.CylinderGeometry(0.044, 0.016, 0.1, 14, 1, true);
+    const mouth = new THREE.CylinderGeometry(0.0405, 0.016, 0.1, 14, 1, true);
     body.add(mouth, '#1a1410', { at: [0, 0.066, 0.415], rot: [90, 0, 0], scale: [-1, 1, 1] });
+    body.add(new THREE.TorusGeometry(0.0445, 0.0062, 8, 24), brass, { at: [0, 0.066, 0.463] });
     body.cylinder(0.016, 0.016, 0.002, 12, '#080706', { at: [0, 0.066, 0.367], rot: [90, 0, 0] });
     for (const z of [0.13, 0.29])
       body.add(new THREE.TorusGeometry(0.0295, 0.004, 4, 14), brass, { at: [0, 0.052, z] });
-    body.box(0.008, 0.028, 0.07, steel, { at: [-0.026, 0.055, 0.03] });
+    block(body, [0.012, 0.03, 0.075], steel, { at: [-0.026, 0.055, 0.03] });
     body.add(new THREE.TorusGeometry(0.021, 0.0035, 4, 12, Math.PI), brass, {
       at: [0, 0.022, 0.045],
       rot: [180, 90, 0],
@@ -148,8 +165,8 @@ const BUILDERS: Record<LongGun, () => Partial<Record<Part, GeometryBuilder>>> = 
     });
     body.box(0.005, 0.018, 0.005, steel, { at: [0, 0.012, 0.045], rot: [18, 0, 0] });
     const hammer = new GeometryBuilder(STEEL);
-    hammer.box(0.008, 0.036, 0.011, steel, { at: [-0.026, 0.01, 0], rot: [-14, 0, 0] });
-    hammer.box(0.01, 0.012, 0.018, '#8d8a80', { at: [-0.026, 0.03, 0.006] });
+    block(hammer, [0.01, 0.036, 0.013], steel, { at: [-0.026, 0.01, 0], rot: [-14, 0, 0] });
+    block(hammer, [0.012, 0.014, 0.02], '#8d8a80', { at: [-0.026, 0.03, 0.006] });
     return {
       body,
       barrel: new GeometryBuilder(STEEL).box(0.004, 0.006, 0.01, steel, { at: [0, 0.03, 0.02] }),
@@ -164,14 +181,15 @@ const PIVOTS: Record<LongGun, Partial<Record<Part, readonly [number, number, num
   blunderbuss: { barrel: [0, 0.066, 0], hammer: [0, 0.055, 0] },
 };
 /** Where the other hand goes, and where the sights are, in the frame of the gun. */
-const HOLDS: Record<GunId, { support: readonly [number, number, number]; sight: number; muzzle: number }> = {
-  revolver: { support: [0.028, -0.035, 0.012], sight: 0.137, muzzle: 0.32 },
-  heavy: { support: [0.028, -0.035, 0.012], sight: 0.15, muzzle: 0.41 },
-  derringer: { support: [0.026, -0.035, 0.012], sight: 0.14, muzzle: 0.2 },
-  rifle: { support: [0, 0.028, 0.33], sight: 0.109, muzzle: 0.71 },
-  shotgun: { support: [0, 0.018, 0.29], sight: 0.088, muzzle: 0.63 },
-  blunderbuss: { support: [0, 0.015, 0.24], sight: 0.114, muzzle: 0.48 },
-};
+const HOLDS: Record<LongGun, { support: readonly [number, number, number]; sight: number; muzzle: number }> =
+  {
+    rifle: { support: [0, 0.028, 0.33], sight: 0.109, muzzle: 0.71 },
+    shotgun: { support: [0, 0.018, 0.29], sight: 0.088, muzzle: 0.63 },
+    blunderbuss: { support: [0, 0.015, 0.24], sight: 0.114, muzzle: 0.48 },
+  };
+/** Long guns are measured from real ones and then made thick and stubby, like everything else. */
+const CHUNK = new THREE.Vector3(1.55, 1.38, 0.86);
+const GRIP_SUPPORT = [0.042, -0.05, 0.018] as const;
 
 /** Any gun of the mode, with its grip at the origin and the barrel along +Z. */
 export class Gun extends THREE.Group {
@@ -189,17 +207,19 @@ export class Gun extends THREE.Group {
     finish = 'default',
   ) {
     super();
-    const hold = HOLDS[gun];
-    this.support = new THREE.Vector3(...hold.support);
-    this.sight = hold.sight;
     const handgun = HANDGUNS[gun];
     this.long = !handgun;
     if (handgun) {
+      this.support = new THREE.Vector3(...GRIP_SUPPORT);
+      this.sight = gunSize(handgun).sight;
       this.#revolver = new Revolver(handgun, finish);
       this.add(this.#revolver);
       this.muzzle.position.copy(this.#revolver.muzzle.position).multiplyScalar(this.#revolver.scale.x);
     } else {
       const long = gun as LongGun;
+      const hold = HOLDS[long];
+      this.support = new THREE.Vector3(...hold.support).multiply(CHUNK);
+      this.sight = hold.sight * CHUNK.y;
       const pivots = PIVOTS[long];
       for (const part of ['body', 'barrel', 'lever', 'hammer'] as const) {
         const geometry = partGeometry(long, part);
@@ -207,11 +227,12 @@ export class Gun extends THREE.Group {
         const mesh = new THREE.Mesh(geometry, characterMaterial);
         mesh.castShadow = true;
         mesh.add(new THREE.Mesh(geometry, outlineMaterial));
-        mesh.position.set(...(pivots[part] ?? [0, 0, 0]));
+        mesh.scale.copy(CHUNK);
+        mesh.position.set(...(pivots[part] ?? [0, 0, 0])).multiply(CHUNK);
         this.#parts[part] = mesh;
         this.add(mesh);
       }
-      this.muzzle.position.set(0, 0.07, hold.muzzle);
+      this.muzzle.position.set(0, 0.07, hold.muzzle).multiply(CHUNK);
     }
     this.add(this.muzzle);
   }
@@ -231,7 +252,7 @@ export class Gun extends THREE.Group {
     if (this.#parts.lever) this.#parts.lever.rotation.x = lever * 0.95;
     if (this.gun === 'shotgun') this.#parts.barrel!.rotation.x = open * 0.62;
     const revolver = this.#revolver;
-    if (revolver) revolver.cylinder.position.x = open * 0.03;
+    if (revolver) revolver.cylinder.position.x = open * 0.045;
   }
 
   update(dt: number): void {
@@ -247,7 +268,9 @@ function partGeometry(id: LongGun, part: Part): THREE.BufferGeometry | undefined
     const built = BUILDERS[id]();
     for (const p of ['body', 'barrel', 'lever', 'hammer'] as const) {
       const b = built[p];
-      if (b) cache.set(`${id}/${p}`, b.build());
+      if (!b) continue;
+      b.soft = 0.75;
+      cache.set(`${id}/${p}`, b.build());
     }
   }
   return cache.get(key);
@@ -331,7 +354,7 @@ export function lootModel(item: Pick<LootItem, 'kind' | 'type'>): THREE.Object3D
     const gun = new Gun(item.type as GunId);
     // On its side, as guns lie.
     gun.rotation.z = Math.PI / 2;
-    gun.position.y = 0.035;
+    gun.position.y = 0.055;
     gun.position.z = gun.long ? -0.18 : -0.08;
     return new THREE.Group().add(gun);
   }

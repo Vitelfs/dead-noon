@@ -94,11 +94,11 @@ function stumpGeometry(rx: number, rz: number): THREE.BufferGeometry {
 
 /** Where each part comes off: bone it hangs from, height on that bone, and size of the cut. */
 export const CUTS = {
-  head: { bone: 'neck', y: 0.082, rx: 0.052, rz: 0.058, up: true },
-  gunArm: { bone: 'upperArmR', y: -0.215, rx: 0.052, rz: 0.057, up: false },
-  offArm: { bone: 'upperArmL', y: -0.215, rx: 0.052, rz: 0.057, up: false },
-  gunLeg: { bone: 'thighR', y: -0.41, rx: 0.058, rz: 0.064, up: false },
-  offLeg: { bone: 'thighL', y: -0.41, rx: 0.058, rz: 0.064, up: false },
+  head: { bone: 'neck', y: 0.07, rx: 0.08, rz: 0.084, up: true },
+  gunArm: { bone: 'upperArmR', y: -0.179, rx: 0.074, rz: 0.08, up: false },
+  offArm: { bone: 'upperArmL', y: -0.179, rx: 0.074, rz: 0.08, up: false },
+  gunLeg: { bone: 'thighR', y: -0.285, rx: 0.1, rz: 0.108, up: false },
+  offLeg: { bone: 'thighL', y: -0.285, rx: 0.1, rz: 0.108, up: false },
 } as const satisfies Record<BodyPart, object>;
 
 const stumps = new Map<BodyPart, THREE.BufferGeometry>();

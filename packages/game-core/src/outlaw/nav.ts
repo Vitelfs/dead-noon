@@ -1,6 +1,6 @@
 import type { Point } from '@dead-noon/shared-types';
-import { OUTLAW_RULES } from '../src/outlaw/rules.ts';
-import type { World } from '../src/outlaw/world.ts';
+import { OUTLAW_RULES } from './rules.ts';
+import type { World } from './world.ts';
 
 const CELL = 0.4;
 const { move } = OUTLAW_RULES;
@@ -11,8 +11,8 @@ export interface NavNode {
 }
 
 /**
- * Every place that can be walked to from a point, with doors open. Used to check the map and to
- * move the bots of the balance simulation; the game itself does not need it.
+ * Every place that can be walked to from a point, with doors open. Bots find their way with it, and
+ * the tests check with it that nothing in a map is out of reach.
  */
 export class Nav {
   readonly nodes: NavNode[] = [];

@@ -1,10 +1,12 @@
 import { Server } from '@colyseus/core';
 import { Client, type Room } from '@colyseus/sdk';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { BUTTON, OUTLAW_RULES, type Actor, unpackActor } from '@dead-noon/game-core';
+import { BUTTON, heldGun, OUTLAW_RULES, type Actor, unpackActor } from '@dead-noon/game-core';
 import {
   EVENT,
+  OUTLAW_BOT,
   OUTLAW_CHARACTER,
+  OUTLAW_GUN,
   OUTLAW_INPUT,
   OUTLAW_READY,
   OUTLAW_SELF,
@@ -119,7 +121,7 @@ describe('outlaw room', () => {
     await sleep(100);
     const seen = [...b.state.players].find((p) => p.id === a.id)!;
     expect(seen.z).toBeLessThan(-8);
-    expect(seen.z).toBeGreaterThan(-10);
+    expect(seen.z).toBeGreaterThan(-5 - OUTLAW_RULES.move.walk * 1.1);
     expect(a.lastSeq).toBe(a.seq);
     expect(a.self!.z).toBeCloseTo(seen.z, 3);
   }, 15_000);
@@ -128,7 +130,7 @@ describe('outlaw room', () => {
     const [a] = (await match()) as [Outlaw];
     const json = JSON.stringify((a.room.state as unknown as { toJSON(): object }).toJSON());
     expect(json).not.toMatch(/health|rounds\d|dynamite|reserve|stamina|bandages/);
-    expect(a.self).toMatchObject({ health: 100, rounds1: 6 });
+    expect(a.self).toMatchObject({ health: 100, rounds1: 60 });
   }, 15_000);
 
   it('decides an elimination and respawns the victim', async () => {
@@ -208,6 +210,28 @@ describe('outlaw room', () => {
     expect(seen().settings).toEqual({ ...settings, killLimit: 25 });
     expect((await listRooms())[0]!.outlaw!.killLimit).toBe(25);
   }, 15_000);
+
+  it('fills the town with bots that only the host can call', async () => {
+    const a = await Outlaw.create();
+    const b = await Outlaw.join(a.room.roomId);
+    b.room.send(OUTLAW_BOT, { level: 'hard' });
+    a.room.send(OUTLAW_BOT, { level: 'impossible' });
+    a.room.send(OUTLAW_BOT, { level: 'easy' });
+    a.room.send(OUTLAW_BOT, { level: 'hard' });
+    const bots = () => [...a.state.players].filter((p) => p.bot);
+    await expect.poll(() => bots().map((p) => p.bot)).toEqual(['easy', 'hard']);
+    a.room.send(OUTLAW_BOT, { remove: b.id });
+    a.room.send(OUTLAW_BOT, { remove: bots()[0]!.id });
+    await expect.poll(() => bots().map((p) => p.bot)).toEqual(['hard']);
+    expect([...a.state.players]).toHaveLength(3);
+    // Bots do not keep people waiting.
+    for (const p of [a, b]) p.room.send(OUTLAW_READY, { ready: true });
+    await a.phase('COUNTDOWN');
+    a.room.send(OUTLAW_GUN, { gun: 'cannon' });
+    a.room.send(OUTLAW_GUN, { gun: 'shotgun' });
+    await expect.poll(() => a.self && heldGun(a.self).id).toBe('shotgun');
+    expect(a.public.loadout).toBe('shotgun');
+  });
 
   it('shows a thrown stick of dynamite to everyone until it blows', async () => {
     const [a, b] = (await match()) as [Outlaw, Outlaw];

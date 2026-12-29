@@ -15,6 +15,8 @@ Toda a arte atual é original e gerada por código: não há modelo, textura ou 
 
 As animações são poses-chave escritas à mão e convertidas em `AnimationClip`, tocadas por um `AnimationMixer` comum. A direção do braço armado e o recuo são calculados por cima, em `Character.ts`.
 
+O estilo dos personagens e das armas foi inspirado em uma imagem de referência; os modelos são originais, e nada dela foi copiado para o projeto. Os móveis das casas ficam em `game/environment/furniture.ts`, e a posição de cada um, na planta do mapa em `game-core`.
+
 ## Trocar por modelos baixados
 
 Ainda não existe carregador de GLB; ele deve ser escrito com os arquivos em mãos, porque nomes de bones e escalas variam.

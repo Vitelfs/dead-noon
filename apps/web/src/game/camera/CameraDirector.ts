@@ -110,12 +110,12 @@ export class CameraDirector {
   /** The hero stands right of the centre, clear of the panel with the options. */
   customize(focus: 'body' | 'head' | 'gun' = 'body'): Shot {
     const { from, to, fov } = {
-      body: { from: [-0.1, 1.25, 5.3], to: [0.12, 0.98, 2], fov: 35 },
-      head: { from: [0.3, 1.62, 4.3], to: [0.46, 1.62, 2], fov: 21 },
-      gun: { from: [0.6, 1.42, 4.9], to: [0.72, 1.34, 2], fov: 27 },
+      body: { from: [-0.1, 1.25, 5.3], to: [0.12, 1.02, 2], fov: 38 },
+      head: { from: [0.3, 1.55, 4.3], to: [0.46, 1.55, 2], fov: 26 },
+      gun: { from: [0.6, 1.2, 4.9], to: [0.72, 1.14, 2], fov: 27 },
     }[focus];
     // On upright screens the options take the lower part, so the hero is framed near the top.
-    const upright = { body: [5.3, 0.95], head: [1.35, 1.68], gun: [3.9, 1.2] }[focus];
+    const upright = { body: [5.3, 0.95], head: [1.55, 1.56], gun: [3.9, 1.1] }[focus];
     return (t, p) => {
       const drift = this.cinematicMotion ? Math.sin(t * 0.4) * 0.05 : 0;
       if (this.camera.aspect < 1) {
@@ -144,8 +144,8 @@ export class CameraDirector {
   #faceClose(slot: Slot): Shot {
     return (t, p) => {
       const k = this.#move(t, 1.6);
-      this.#at(p.position, slot, lerp(-0.62, -0.4, k), 1.6, lerp(1.5, 1.25, k));
-      this.#at(p.target, slot, 0.02, 1.655, 0);
+      this.#at(p.position, slot, lerp(-0.72, -0.5, k), 1.5, lerp(1.95, 1.65, k));
+      this.#at(p.target, slot, 0.02, 1.56, 0);
       p.fov = 21;
     };
   }
@@ -154,12 +154,12 @@ export class CameraDirector {
     return (t, p) => {
       const k = this.#move(t, 1.3);
       if (behind) {
-        this.#at(p.position, slot, lerp(0.72, 0.62, k), 0.88, -0.95);
-        this.#at(p.target, slot, 0.16, 0.94, 3);
+        this.#at(p.position, slot, lerp(0.85, 0.74, k), 0.76, -1);
+        this.#at(p.target, slot, 0.16, 0.86, 3);
         p.fov = 34;
       } else {
-        this.#at(p.position, slot, 0.95, lerp(0.86, 0.96, k), 0.95);
-        this.#at(p.target, slot, 0.2, 0.9, 0);
+        this.#at(p.position, slot, 1.02, lerp(0.68, 0.78, k), 1.02);
+        this.#at(p.target, slot, 0.24, 0.7, 0);
         p.fov = 30;
       }
     };

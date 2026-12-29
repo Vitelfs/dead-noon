@@ -4,6 +4,7 @@ import {
   type AddOptions,
   cloth,
   GeometryBuilder,
+  lock,
   loft,
   patch,
   type Weights,
@@ -56,10 +57,10 @@ const BACK = [
   [1, 0],
 ] as const;
 const SIDE = [
-  [0, 0.026],
-  [0.06, 0.04],
-  [0.16, 0.0525],
-  [0.3, 0.0605],
+  [0, 0.034],
+  [0.06, 0.048],
+  [0.16, 0.0585],
+  [0.3, 0.064],
   [0.42, 0.0665],
   [0.6, 0.068],
   [0.74, 0.0675],
@@ -83,10 +84,10 @@ export function onHead(face: Face, a: number, h: number, out = 0): THREE.Vector3
     // Nose: starts between the eyes and ends over the lip.
     const along = clamp((0.56 - h) / 0.24, 0, 1);
     const tip = h < 0.32 ? smoothstep(h, 0.265, 0.32) : 1;
-    z += 0.0265 * face.nose * along ** 1.15 * tip * bump(w, 0.0078 + along * 0.0062 * face.nose);
+    z += 0.0265 * face.nose * along ** 1.15 * tip * bump(w, 0.009 + along * 0.0078 * face.nose);
     // Eye sockets, brow ridge and cheekbones.
     z -= 0.0075 * bump(w - 0.029, 0.014) * bump(h - 0.495, 0.055);
-    z += (face.woman ? 0.001 : 0.0042) * bump(w - 0.026, 0.022) * bump(h - 0.585, 0.035);
+    z += (face.woman ? 0.0015 : 0.0062) * bump(w - 0.026, 0.024) * bump(h - 0.585, 0.035);
     z += 0.0035 * bump(w - 0.045, 0.016) * bump(h - 0.4, 0.07);
     z += (face.woman ? 0.0035 : 0.002) * bump(w, 0.017) * bump(h - 0.225, 0.045);
   }
@@ -162,11 +163,11 @@ function paintFace(p: Painter, face: Face): void {
   p.stroke([at(-0.009, 0.285), at(0.009, 0.285)], 2, shade, 0.7);
 
   // Eyes, a pixel at a time: lid, white, iris, light.
-  const open = lerp(0.047, 0.02, face.squint);
+  const open = lerp(0.066, 0.034, face.squint);
   const ink = mix(deep, '#0c0504', 0.75);
-  const [halfW, halfH] = [0.0142 * PX, open * FACE_H];
+  const [halfW, halfH] = [0.0172 * PX, open * FACE_H];
   for (const s of [-1, 1]) {
-    const [ex, ey] = at(s * 0.0305, 0.497);
+    const [ex, ey] = at(s * 0.0312, 0.492);
     const lidY = (k: number) => (1 - k * k) * halfH * 0.95;
     for (let dx = -Math.ceil(halfW); dx <= halfW; dx++) {
       const k = dx / halfW;
@@ -182,19 +183,19 @@ function paintFace(p: Painter, face: Face): void {
       // Fold of the upper lid.
       p.blend(ex + dx, ey + Math.round(top) + 4 + Math.round(face.squint < 0.4 ? 1 : 0), deep, 0.55);
     }
-    for (let dy = -4; dy <= 4; dy++) {
-      for (let dx = -4; dx <= 4; dx++) {
+    for (let dy = -6; dy <= 6; dy++) {
+      for (let dx = -6; dx <= 6; dx++) {
         const r = Math.hypot(dx, dy);
         const slack = dy > lidY(0) || dy < -lidY(0) * 0.66;
-        if (r > 3.7 || slack) continue;
+        if (r > 5.2 || slack) continue;
         p.blend(
           ex + dx,
           ey + dy,
-          r < 1.6 ? '#0d0706' : r > 2.9 ? mix(face.eyes, '#0d0706', 0.55) : face.eyes,
+          r < 2.2 ? '#0d0706' : r > 4.2 ? mix(face.eyes, '#0d0706', 0.55) : face.eyes,
         );
       }
     }
-    p.blend(ex - 1, ey + Math.min(2, Math.round(halfH * 0.5)), '#ffffff');
+    for (const d of [-1, -2]) p.blend(ex + d, ey + Math.min(3, Math.round(halfH * 0.5)), '#ffffff');
     if (face.woman) {
       const [ox, oy] = [ex + s * halfW, ey + 1.5];
       p.stroke(
@@ -209,20 +210,20 @@ function paintFace(p: Painter, face: Face): void {
       if (face.makeup) p.ellipse(ex + s * 1.5, ey + halfH + 4, 9, 4, face.makeup, 0.5, 0.6);
     }
     // Brows tell most of the mood.
-    const [inner, outer] = [0.592 - face.frown * 0.045, 0.6 + face.frown * 0.022];
-    const thick = face.woman ? 2.4 : 4.4;
+    const [inner, outer] = [0.612 - face.frown * 0.045, 0.626 + face.frown * 0.022];
+    const thick = face.woman ? 3.6 : 7.5;
     const arch = face.woman ? 0.03 : 0.014;
     p.stroke(
-      [at(s * 0.0125, inner), at(s * 0.027, (inner + outer) / 2 + arch), at(s * 0.0475, outer - 0.012)],
+      [at(s * 0.0125, inner), at(s * 0.027, (inner + outer) / 2 + arch), at(s * 0.051, outer - 0.012)],
       thick,
       brows,
       0.95,
     );
     p.stroke(
       [at(s * 0.0125, inner + 0.012), at(s * 0.024, (inner + outer) / 2 + arch + 0.014)],
-      1.4,
+      face.woman ? 2 : 3.4,
       brows,
-      0.6,
+      0.8,
     );
     if (face.frown > 0.35)
       p.stroke([at(s * 0.0058, 0.575), at(s * 0.0068, 0.63)], 1.2, deep, face.frown * 0.7);
@@ -318,7 +319,10 @@ export function headTexture(look: Look, mask: string | null): THREE.DataTexture 
       return [mix('#17120f', '#efe6d2', k), 1];
     });
   } else paintFabric(p, 'cloth', 128, 0);
-  return p.texture();
+  const texture = p.texture();
+  // Brush strokes, not pixels.
+  texture.magFilter = THREE.LinearFilter;
+  return texture;
 }
 
 // ------------------------------------------------------------------ geometry
@@ -377,16 +381,17 @@ export function buildHead(b: GeometryBuilder, look: Look, mask: string): void {
   for (const s of [-1, 1]) {
     const ear = loft(
       [
-        { y: -0.024, rx: 0.005, rz: 0.006, z: 0.004 },
-        { y: -0.01, rx: 0.008, rz: 0.011, z: 0.001 },
-        { y: 0.01, rx: 0.009, rz: 0.016, z: -0.003 },
-        { y: 0.022, rx: 0.006, rz: 0.011, z: -0.004 },
+        { y: -0.029, rx: 0.006, rz: 0.007, z: 0.005 },
+        { y: -0.012, rx: 0.01, rz: 0.013, z: 0.001 },
+        { y: 0.011, rx: 0.012, rz: 0.02, z: -0.004 },
+        { y: 0.025, rx: 0.01, rz: 0.017, z: -0.005 },
+        { y: 0.032, rx: 0.004, rz: 0.008, z: -0.005 },
       ],
       7,
     );
     b.add(ear, mix(face.skin, '#8c2f20', 0.12), {
-      at: [s * 0.0685, CHIN + 0.44 * HEIGHT, -0.008],
-      rot: [8, s * 22, s * -8],
+      at: [s * 0.0735, CHIN + 0.45 * HEIGHT, -0.008],
+      rot: [8, s * 30, s * -12],
       ...skin,
       smooth: 0.3,
     });
@@ -547,7 +552,146 @@ function buildFacialHair(b: GeometryBuilder, look: Look): void {
   }
 }
 
+/** Hair as a sculptor cuts it: a few thick locks instead of many thin ones. */
+function buildLocks(b: GeometryBuilder, look: Look): void {
+  const { face, hairStyle, bareheaded } = look;
+  const { hair } = face;
+  const o: AddOptions = { weights: only('head'), tile: HAIR_TILE, faceVary: 0.05, roughness: 0.78 };
+  const middle = new THREE.Vector3(0, CHIN + 0.55 * HEIGHT, -0.006);
+  const outward = (p: THREE.Vector3) => p.clone().sub(middle);
+  const lighter = mix(hair, '#ffe2b8', 0.09);
+  const darker = mix(hair, '#0c0608', 0.22);
+  const add = (path: THREE.Vector3[], width: number, thick: number, color: string, blunt = 0.35) =>
+    b.add(
+      lock(
+        path,
+        outward,
+        (k) => width * (1 - Math.max(0, k - 0.45) * (1 - blunt) * 1.75),
+        (k) => thick * (1 - Math.max(0, k - 0.5) * 1.1),
+      ),
+      color,
+      o,
+    );
+  /** Follows the skull: degrees around it, height on the face and distance from the skin. */
+  const along = (points: readonly (readonly [a: number, h: number, out: number])[]) =>
+    points.map(([a, h, out]) => {
+      const p = onHead(face, a * RAD, Math.max(0, h), out);
+      if (h < 0) p.y += h * HEIGHT;
+      return p;
+    });
+  const nape = hairStyle === 'long' ? -0.12 : hairStyle === 'curls' ? 0 : 0.12;
+  if (!face.woman && hairStyle !== 'shaved') {
+    for (const s of [-1, 1]) {
+      // Sideburns, wide at the jaw.
+      add(
+        along([
+          [s * 78, 0.7, 0.006],
+          [s * 74, 0.5, 0.009],
+          [s * 68, 0.3, 0.012],
+          [s * 57, 0.13, 0.009],
+        ]),
+        0.0145,
+        0.009,
+        hair,
+        0.6,
+      );
+    }
+  }
+  if (hairStyle === 'shaved') return;
+  // Locks that leave the hat behind and flick out at the nape.
+  const count = face.woman ? 7 : 8;
+  for (let i = 0; i < count; i++) {
+    const a = lerp(108, 252, i / (count - 1));
+    const swing = (hash(i, 3) - 0.5) * 12;
+    add(
+      along([
+        [a, 0.72, 0.005],
+        [a + swing * 0.3, 0.48, 0.013],
+        [a + swing, nape + 0.18, 0.014],
+        [a + swing * 1.6, nape + hash(i, 4) * 0.08, 0.024],
+      ]),
+      0.021,
+      0.0105,
+      i % 3 === 1 ? lighter : i % 3 === 2 ? darker : hair,
+    );
+  }
+  // Forelocks under the brim.
+  if (!bareheaded && hairStyle !== 'slick' && face.age < 0.9) {
+    for (const [a, h, turn] of [
+      [-34, 0.63, -10],
+      [-12, 0.66, -13],
+      [40, 0.62, 12],
+    ] as const)
+      add(
+        along([
+          [a, 0.76, 0.003],
+          [a + turn * 0.4, 0.71, 0.01],
+          [a + turn, h, 0.007],
+        ]),
+        0.0125,
+        0.007,
+        a < -20 ? lighter : hair,
+        0.1,
+      );
+  }
+  if (!bareheaded) return;
+  // Swept from the forehead over the top, the ones in front rising like a wave.
+  const over = (across: number, turn: number, out: number) =>
+    new THREE.Vector3(
+      Math.sin(across) * (0.066 + out),
+      Math.cos(across) * Math.sin(turn) * (0.09 + out),
+      Math.cos(across) * Math.cos(turn) * (0.086 + out),
+    ).add(middle);
+  const rows = 7;
+  for (let i = 0; i < rows; i++) {
+    const k = (i / (rows - 1)) * 2 - 1;
+    const across = k * 1.12;
+    const rise = 0.034 * Math.exp(-(((k + 0.22) / 0.55) ** 2));
+    const lean = -0.05 * (1 - Math.abs(k));
+    const steps = [30, 48, 78, 112, 150, 182];
+    add(
+      steps.map((t, j) =>
+        over(
+          across + lean * j,
+          t * RAD,
+          [0.006, 0.016 + rise, 0.018 + rise * 0.9, 0.016 + rise * 0.3, 0.014, 0.016][j]!,
+        ),
+      ),
+      0.0235,
+      0.0145,
+      i % 2 ? hair : i % 4 ? lighter : darker,
+      0.5,
+    );
+  }
+  // The quiff: three points that curl over the forehead, and one that never stays down.
+  for (const [across, tip, height, color] of [
+    [-0.5, -0.95, 0.036, lighter],
+    [-0.16, -0.62, 0.05, hair],
+    [0.24, -0.2, 0.044, lighter],
+  ] as const)
+    add(
+      [
+        over(across + 0.25, 96 * RAD, 0.012),
+        over(across + 0.12, 66 * RAD, height),
+        over(lerp(across, tip, 0.5), 42 * RAD, height * 0.86),
+        over(tip, 34 * RAD, height * 0.62),
+      ],
+      0.022,
+      0.014,
+      color,
+      0.05,
+    );
+  add(
+    [over(0.1, 125 * RAD, 0.012), over(0.16, 138 * RAD, 0.034), over(0.3, 146 * RAD, 0.062)],
+    0.016,
+    0.011,
+    hair,
+    0.05,
+  );
+}
+
 function buildHair(b: GeometryBuilder, look: Look): void {
+  buildLocks(b, look);
   const { face, hairStyle: style } = look;
   const { hair } = face;
   const cap = (front: number, nape: number, thick: number, flare = 0) =>

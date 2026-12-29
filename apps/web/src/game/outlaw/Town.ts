@@ -6,6 +6,7 @@ import { paintedMaterial } from '../assets/materials.ts';
 import { Arena, createSign, sequence } from '../environment/Arena.ts';
 import { deadTree, grave } from '../environment/BootHill.ts';
 import * as props from '../environment/props.ts';
+import { furniture, isFurniture } from '../environment/furniture.ts';
 import { headframe, oreCart, rails, tent } from '../environment/SilverGulch.ts';
 import {
   carWheels,
@@ -448,6 +449,12 @@ export class Town extends Arena {
   #furnish(): void {
     for (const [i, { kind, at, turn, scale }] of this.map.props.entries()) {
       const b = this.#at(at[0], at[2]);
+      if (isFurniture(kind)) {
+        b.transform.makeRotationY((turn * Math.PI) / 180).setPosition(...at);
+        furniture[kind](b, i);
+        b.transform.identity();
+        continue;
+      }
       switch (kind) {
         case 'barrel':
           props.barrel(b, at, i * 37, scale);

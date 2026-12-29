@@ -37,6 +37,9 @@ export const OUTLAW_LIMITS = {
   minutes: { min: 2, max: 20, step: 1 },
 } as const;
 
+export const BOT_LEVELS = ['easy', 'medium', 'hard'] as const;
+export type BotLevel = (typeof BOT_LEVELS)[number];
+
 /** Gang of a player. 0 is nobody's. */
 export type OutlawTeam = 0 | 1 | 2;
 
@@ -85,6 +88,10 @@ export interface OutlawPlayer {
   /** Height of the eyes above the feet; tells how low the body is. */
   eye: number;
   gun: GunId;
+  /** Gun they will come back with. */
+  loadout: GunId;
+  /** Difficulty of a player moved by the server, or empty for people. */
+  bot: BotLevel | '';
   /** Bits of POSE. */
   pose: number;
 }
@@ -98,6 +105,8 @@ export const POSE = {
   rolling: 32,
   climbing: 64,
   throwing: 128,
+  /** One gun in each hand. */
+  twin: 256,
 } as const;
 
 /** A lit stick of dynamite, flying or lying there. */
@@ -140,7 +149,7 @@ export interface Impact {
 }
 
 export type OutlawEvent =
-  | { type: 'SHOT'; playerId: string; gun: GunId; from: Point; impacts: Impact[] }
+  | { type: 'SHOT'; playerId: string; gun: GunId; left: boolean; from: Point; impacts: Impact[] }
   | {
       type: 'KILL';
       killerId: string;

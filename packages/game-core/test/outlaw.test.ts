@@ -3,23 +3,30 @@ import {
   type OutlawEvent,
   type OutlawMatchSettings,
   type Point,
+  POSE,
 } from '@dead-noon/shared-types';
 import { describe, expect, it } from 'vitest';
 import {
   ACT,
   type Actor,
   BUTTON,
+  capacityOf,
   createActor,
   createWorld,
+  firedLeft,
   GUNS,
   gunIn,
+  isTwin,
   OUTLAW_DT,
   OUTLAW_RULES,
+  Nav,
   OutlawEngine,
   outlawMap,
   packActor,
+  reloadTimeOf,
   roundsIn,
   setGun,
+  spreadOf,
   stepActor,
   unpackActor,
 } from '../src/outlaw/index.ts';
@@ -27,7 +34,6 @@ import { defaultSettings } from '../src/outlaw/modes.ts';
 import { LootSystem } from '../src/outlaw/loot.ts';
 import { castBody } from '../src/outlaw/body.ts';
 import { createRng } from '../src/rng.ts';
-import { Nav } from '../scripts/outlaw-nav.ts';
 
 const R = OUTLAW_RULES;
 const map = outlawMap();
@@ -72,9 +78,10 @@ describe('movement', () => {
 
   it('runs out of breath, and has to recover before running again', () => {
     const a = actor(-21.4, 40, 0, 0);
-    hold(a, BUTTON.forward | BUTTON.run, 6.7);
+    a.stamina = 20;
+    hold(a, BUTTON.forward | BUTTON.run, 20 / R.stamina.run - 0.1);
     expect(a.stamina).toBeLessThan(2);
-    hold(a, BUTTON.forward | BUTTON.run, 0.4);
+    hold(a, BUTTON.forward | BUTTON.run, 0.3);
     expect(a.running).toBe(0);
     hold(a, 0, 3);
     expect(a.stamina).toBeGreaterThan(R.stamina.recovered);
@@ -194,18 +201,42 @@ describe('guns', () => {
     expect(hold(a, BUTTON.fire, OUTLAW_DT) & ACT.shot).toBeTruthy();
     expect(hold(a, BUTTON.reload, OUTLAW_DT) & ACT.reloadStart).toBeTruthy();
     hold(a, 0, gun.cooldown + gun.reloadStart + gun.reloadTime - 0.1);
-    expect(a.rounds1).toBe(5);
+    expect(a.rounds1).toBe(59);
     hold(a, 0, 0.2);
-    expect(a.rounds1).toBe(6);
+    expect(a.rounds1).toBe(60);
   });
 
-  it('lets a shot interrupt loading round by round', () => {
+  it('hold sixty rounds, and a shot interrupts the reload', () => {
+    for (const g of Object.values(GUNS)) expect(g.capacity).toBe(60);
     const a = actor();
     a.rounds1 = 2;
-    hold(a, BUTTON.reload, 0.8);
-    expect(a.rounds1).toBe(3);
+    hold(a, BUTTON.reload, 0.5);
+    expect(a.rounds1).toBe(2);
     expect(hold(a, BUTTON.fire, 0.3) & ACT.shot).toBeTruthy();
-    expect(a.reload).toBe(0);
+    expect([a.reload, a.rounds1]).toEqual([0, 1]);
+  });
+
+  it('come in pairs that fire faster, load for longer and aim worse', () => {
+    const [one, two] = [actor(), actor()];
+    setGun(two, 1, 'revolver', 120, true);
+    expect(capacityOf(two)).toBe(120);
+    expect(reloadTimeOf(two)).toBeGreaterThan(reloadTimeOf(one));
+    const shots = (a: Actor) => {
+      for (let i = 0; i < 180; i++)
+        stepActor(a, { buttons: i % 2 ? BUTTON.fire : 0, yaw: 0, pitch: 0 }, createWorldOnce, R);
+      return a.shots;
+    };
+    expect(shots(two)).toBeGreaterThan(shots(one) * 1.5);
+    for (const aim of [0, 1]) {
+      one.aim = two.aim = aim;
+      one.bloom = two.bloom = 0;
+      expect(spreadOf(two, R)).toBeGreaterThan(spreadOf(one, R) * 1.7);
+    }
+    const left = [0, 1].map(() => {
+      two.rounds1 -= 1;
+      return firedLeft(two);
+    });
+    expect(left[0]).not.toBe(left[1]);
   });
 
   it('are each the best at something', () => {
@@ -257,11 +288,13 @@ describe('loot', () => {
     const demand = { players: 8, ...nobody };
     loot.reset(demand);
     const counts = () => (['weapon', 'ammo', 'bandage'] as const).map((k) => loot.count(k));
-    expect(counts()).toEqual([3, 6, 3]);
+    expect(counts()).toEqual([12, 6, 3]);
+    // Every gun can be found.
+    expect(new Set(loot.items.filter((i) => i.kind === 'weapon').map((i) => i.type)).size).toBe(6);
     for (let t = 0; t < 600_000; t += 1000) {
       loot.update(t, demand);
       const [w, a, b] = counts() as [number, number, number];
-      expect(w <= 3 && a <= 6 && b <= 3).toBe(true);
+      expect(w <= 12 && a <= 6 && b <= 3).toBe(true);
     }
     const box = loot.items.find((i) => i.kind === 'ammo')!;
     loot.remove(box.id);
@@ -274,7 +307,7 @@ describe('loot', () => {
 
   it('shrinks with the match but never to nothing', () => {
     const loot = new LootSystem(map.loot, R, createRng(3));
-    expect((['weapon', 'ammo', 'bandage'] as const).map((k) => loot.limit(k, 2))).toEqual([1, 3, 1]);
+    expect((['weapon', 'ammo', 'bandage'] as const).map((k) => loot.limit(k, 2))).toEqual([6, 3, 1]);
   });
 
   it('spreads over the town and stays away from players', () => {
@@ -351,15 +384,17 @@ describe('match', () => {
     expect([gunIn(a, 0), gunIn(a, 1), a.rounds1, a.reserve0, a.bandages]).toEqual([
       null,
       'revolver',
-      6,
-      12,
+      60,
+      60,
       0,
     ]);
   });
 
   it('decides hits, scores, and brings the dead back with a clean kit', () => {
     const m = new Match();
+    m.face();
     setGun(m.actor('b'), 0, 'rifle', 4);
+    m.actor('b').slot = 0;
     m.actor('b').bandages = 2;
     m.kill();
     expect(m.of('KILL')).toMatchObject([{ killerId: 'a', victimId: 'b', gun: 'revolver' }]);
@@ -369,7 +404,6 @@ describe('match', () => {
     ]);
     const rifles = () => m.engine.loot.items.filter((i) => i.type === 'rifle' && i.dropped);
     expect(rifles()).toMatchObject([{ amount: 4 }]);
-    expect(m.engine.loot.items.some((i) => i.kind === 'weapon' && i.type === 'revolver')).toBe(false);
     m.run(4.1);
     const b = m.actor('b');
     expect([b.health, gunIn(b, 0), gunIn(b, 1), b.bandages]).toEqual([100, null, 'revolver', 0]);
@@ -384,11 +418,11 @@ describe('match', () => {
     const [a, b] = [m.actor('a'), m.actor('b')];
     Object.assign(a, { x: -1, y: 0, z: 0, equip: 0 });
     Object.assign(b, { x: -1, y: 0, z: -10 });
-    m.run(OUTLAW_DT, { a: { pitch: -0.03, buttons: BUTTON.fire } });
+    m.run(OUTLAW_DT, { a: { pitch: -0.055, buttons: BUTTON.fire } });
     expect(b.health).toBe(100);
     m.run(OUTLAW_DT, { b: { buttons: BUTTON.fire } });
     m.run(0.5, { a: {}, b: {} });
-    m.run(OUTLAW_DT, { a: { pitch: -0.03, buttons: BUTTON.fire } });
+    m.run(OUTLAW_DT, { a: { pitch: -0.055, buttons: BUTTON.fire } });
     expect(m.of('HIT').length).toBeGreaterThan(1);
   });
 
@@ -430,8 +464,47 @@ describe('match', () => {
     m.engine.loot.drop('heavy', 5, [-1, 0, -1.2], m.now);
     m.run(OUTLAW_DT, { a: { pitch: -0.9, buttons: BUTTON.interact } });
     const a = m.actor('a');
-    expect([gunIn(a, 1), roundsIn(a, 1), a.reserve0]).toEqual(['heavy', 5, 18]);
-    expect(m.engine.loot.items).toMatchObject([{ type: 'revolver', amount: 0, dropped: true }]);
+    expect([gunIn(a, 1), roundsIn(a, 1), a.reserve0]).toEqual(['heavy', 5, 60]);
+    expect(m.engine.loot.items).toMatchObject([{ type: 'revolver', amount: 60, dropped: true }]);
+  });
+
+  it('makes a pair out of two equal guns, and takes it apart again', () => {
+    const m = new Match();
+    m.face();
+    m.engine.loot.clear();
+    const pick = () => m.run(OUTLAW_DT, { a: { pitch: -0.9, buttons: BUTTON.interact } });
+    m.engine.loot.drop('revolver', 40, [-1, 0, -1.2], m.now);
+    pick();
+    const a = m.actor('a');
+    expect([isTwin(a), a.rounds1]).toEqual([true, 100]);
+    expect(m.engine.snapshot().players[0]!.pose & POSE.twin).toBeTruthy();
+    m.run(0.1, { a: {} });
+    // A third one only gives its rounds.
+    m.engine.loot.drop('revolver', 30, [-1, 0, -1.2], m.now);
+    pick();
+    expect([isTwin(a), a.rounds1, a.reserve0]).toEqual([true, 100, 90]);
+    m.run(0.1, { a: {} });
+    m.run(OUTLAW_DT, { a: { buttons: BUTTON.drop } });
+    expect([isTwin(a), a.rounds1]).toEqual([false, 50]);
+    expect(m.engine.loot.items).toMatchObject([{ type: 'revolver', amount: 50 }]);
+  });
+
+  it('comes back with the gun chosen while dead, and never changes it in life', () => {
+    const m = new Match();
+    m.engine.chooseGun('a', 'shotgun');
+    expect(gunIn(m.actor('a'), 0)).toBeNull();
+    m.kill();
+    m.engine.chooseGun('b', 'rifle');
+    expect(m.engine.snapshot().players[1]!.loadout).toBe('rifle');
+    m.run(4.1);
+    const b = m.actor('b');
+    expect([gunIn(b, 0), gunIn(b, 1), b.slot, b.rounds0, b.reserve1]).toEqual([
+      'rifle',
+      'revolver',
+      0,
+      60,
+      60,
+    ]);
   });
 
   it('removes what is left on the ground after a while, and limits how much there is', () => {
@@ -578,5 +651,66 @@ describe('match', () => {
     m.run(OUTLAW_DT, { a: { yaw: Math.PI / 2 - 0.4, pitch: -0.1 } });
     m.run(OUTLAW_DT, { a: { yaw: Math.PI / 2 - 0.4, pitch: -0.1, buttons: BUTTON.interact } });
     expect(m.engine.world.isOpen(door.id)).toBe(false);
+  });
+});
+
+describe('bots', () => {
+  const lobby = (map: OutlawMatchSettings['map'] = 'dustfall') => {
+    const engine = new OutlawEngine({ seed: 5, settings: defaultSettings('ffa', map) });
+    engine.addPlayer({ id: 'a', name: 'a', character: 'cowboy' }, 0);
+    engine.addPlayer({ id: 'b', name: 'b', character: 'cowboy' }, 0);
+    return engine;
+  };
+  const bots = (engine: OutlawEngine) => engine.snapshot().players.filter((p) => p.bot);
+
+  it('come and go by order of the host only, up to a full town', () => {
+    const engine = lobby();
+    engine.addBot('b', 'easy', 0);
+    expect(bots(engine)).toHaveLength(0);
+    for (let i = 0; i < 9; i++) engine.addBot('a', 'hard', 0);
+    expect(bots(engine)).toHaveLength(6);
+    expect(bots(engine).every((p) => p.ready && p.bot === 'hard')).toBe(true);
+    expect(new Set(bots(engine).map((p) => p.name)).size).toBe(6);
+    engine.removeBot('b', bots(engine)[0]!.id, 0);
+    engine.removeBot('a', 'b', 0);
+    expect(engine.snapshot().players).toHaveLength(8);
+    engine.removeBot('a', bots(engine)[0]!.id, 0);
+    expect(bots(engine)).toHaveLength(5);
+  });
+
+  it('give their place to people, and never become the host', () => {
+    const engine = lobby();
+    for (let i = 0; i < 6; i++) engine.addBot('a', 'easy', 0);
+    engine.addPlayer({ id: 'c', name: 'c', character: 'cowboy' }, 0);
+    expect(engine.snapshot().players).toHaveLength(8);
+    expect(bots(engine)).toHaveLength(5);
+    engine.removePlayer('a', 0);
+    engine.removePlayer('b', 0);
+    expect(engine.hostId).toBe('c');
+  });
+
+  it('let one person play alone against them', () => {
+    const engine = lobby();
+    engine.removePlayer('b', 0);
+    engine.addBot('a', 'medium', 0);
+    engine.tick(10);
+    expect(engine.phase).toBe('LOBBY');
+    engine.setReady('a', true);
+    engine.tick(20);
+    expect(engine.phase).toBe('COUNTDOWN');
+  });
+
+  it.each(OUTLAW_MAP_IDS)('fight in %s, and the better ones win', (id) => {
+    const engine = new OutlawEngine({
+      seed: 11,
+      settings: defaultSettings('ffa', id),
+      limits: { killLimit: 999, timeLimitMs: 240_000 },
+    });
+    for (let i = 0; i < 8; i++) engine.addBot('', i % 2 ? 'hard' : 'easy', 0);
+    for (let now = 0; engine.phase !== 'ENDED';) engine.tick((now += OUTLAW_DT * 1000));
+    const kills = (level: string) =>
+      bots(engine).reduce((sum, p) => sum + (p.bot === level ? p.kills : 0), 0);
+    expect(kills('easy') + kills('hard')).toBeGreaterThan(15);
+    expect(kills('hard')).toBeGreaterThan(kills('easy') * 1.5);
   });
 });

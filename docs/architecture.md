@@ -73,6 +73,7 @@ O personagem é uma malha por parte removível, todas no mesmo esqueleto. Ao sol
 - A cena vive em um único canvas atrás de todas as rotas. O loop nunca atualiza o React por quadro: a mira é movida direto no DOM, e a interface recebe um objeto novo só quando algo visível muda.
 - Cidade, personagens e armas são malhas únicas coloridas por vértice, com materiais compartilhados. Partículas vêm de um pool fixo; a vegetação é instanciada.
 - Não há modelos externos: `looks.ts` descreve cada personagem, e `head.ts` e `buildCharacter.ts` geram a malha. Os tecidos são padrões cinza em um atlas único, tingidos pela cor do vértice; rugosidade e metal também vêm por vértice, então couro, pano e aço usam um só material. O contorno é a mesma malha inflada e invertida.
+- O corpo é esculpido em proporções comuns e depois deformado, osso a osso, para as estilizadas (`stylize`, em `rig.ts`): cabeça, mãos e botas grandes, pernas curtas. Mudar a tabela de ossos muda todos os personagens, e as hitboxes de `game-core` precisam acompanhar.
 - Respiração, olhar, dedos e balanço dos casacos (`Liveliness.ts`) são somados sobre os clipes depois do `AnimationMixer`, e não alteram as ações de combate.
 - A interface é medida em `rem`, e o tamanho base acompanha a altura da janela. Um teste confere que nenhuma tela principal rola em janelas comuns de computador.
 - O sol fica perpendicular à rua para iluminar os dois duelistas igualmente.
@@ -80,7 +81,7 @@ O personagem é uma malha por parte removível, todas no mesmo esqueleto. Ao sol
 
 ## Outlaw
 
-As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `world.ts` (colisão e raios), `engine.ts` (partida), `loot.ts`, `guns.ts`, `rules.ts` e `modes.ts`. Têm motor, sala e estado próprios; do duelo reaproveitam personagens, sons, objetos de cenário e o controle de acesso às salas.
+As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `world.ts` (colisão e raios), `engine.ts` (partida), `loot.ts`, `guns.ts`, `rules.ts`, `modes.ts`, `bot.ts` e `nav.ts`. Têm motor, sala e estado próprios; do duelo reaproveitam personagens, sons, objetos de cenário e o controle de acesso às salas.
 
 **Física sem Rapier.** O Rapier foi avaliado e descartado. A previsão repete dezenas de comandos a cada resposta do servidor e precisa do mesmo resultado nos dois lados; a cidade é feita de caixas alinhadas aos eixos, rampas e degraus. Um controlador próprio resolve isso em TypeScript puro, sem WASM e sem quebrar a regra de `game-core` não ter dependências. Vale reconsiderar se surgirem objetos dinâmicos ou destrutíveis, que hoje não existem.
 
@@ -95,6 +96,10 @@ As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `worl
 - Vida, munição e bandagens vão só para o dono. Os outros não as recebem.
 - O assento fica reservado se a página for recarregada, e o corpo continua na cidade.
 
+**Bots.** Rodam no servidor, dentro do motor, e enviam os mesmos comandos de um jogador: passam pelo mesmo `stepActor` e não têm vantagem de vida, dano ou velocidade. O nível (`easy`, `medium`, `hard`) muda reação e pontaria. `nav.ts` calcula os caminhos a partir da planta do mapa. Só quem criou a sala os adiciona ou tira, antes da partida.
+
+**Pares.** Duas armas iguais ocupam um só espaço do inventário, cada mão com seu pente. A dispersão extra está em `guns.ts` (`TWIN`), vale nos dois lados e, por isso, entra na previsão.
+
 **Modos e rounds.** `modes.ts` diz se há bandos, quem é inimigo de quem e os valores iniciais. Os limites da partida são validados no servidor, e só quem criou a sala os muda, com a sala parada; a mudança desfaz os "prontos". Um round acaba por eliminações ou tempo, e a partida, quando alguém tem a maioria.
 
 **Dinamite.** O servidor simula a trajetória, os quiques e o pavio. O dano cai com a distância e some atrás de paredes. O cliente prevê só o gesto e interpola o resto.
@@ -103,7 +108,7 @@ As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `worl
 
 **Tela cheia.** O navegador só a permite dentro de um gesto, por isso ela é pedida no clique em "Estou pronto" e ao capturar o mouse. `navigator.keyboard.lock` segura Ctrl+W e semelhantes, mas só existe em navegadores Chromium. Esc fica de fora, para ninguém ficar preso.
 
-**Itens.** Quantidades e intervalos valem para 8 jogadores e diminuem com menos gente, com mínimos. Cada item tem um id, e o servidor o remove antes de entregar: dois pedidos no mesmo tick não o duplicam. `pnpm balance:outlaw` mede o resultado com bots simples, que atiram pior e procuram menos que pessoas. Serve para achar exageros, não para fechar valores.
+**Itens.** Quantidades e intervalos valem para 8 jogadores e diminuem com menos gente, com mínimos. Cada item tem um id, e o servidor o remove antes de entregar: dois pedidos no mesmo tick não o duplicam. `pnpm balance:outlaw` mede o resultado com os mesmos bots do jogo, que não jogam como pessoas. Serve para achar exageros, não para fechar valores.
 
 **Desenho.** A cidade é agrupada em poucas malhas por material. O corpo em terceira pessoa e as mãos em primeira são objetos separados. Mira, dano e placa de item se movem direto no DOM. Sair da cidade libera a cena.
 

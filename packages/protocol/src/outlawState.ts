@@ -25,7 +25,9 @@ const OutlawPlayerSchema = schema(
     pitch: t.float32(),
     eye: t.float32(),
     gun: t.string(),
-    pose: t.uint8(),
+    loadout: t.string(),
+    bot: t.string(),
+    pose: t.uint16(),
   },
   'OutlawPlayer',
 );

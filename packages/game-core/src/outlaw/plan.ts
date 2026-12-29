@@ -32,6 +32,35 @@ export const PROPS = {
   cart: { size: [1.05, 1.05, 1.45], surface: 'metal', shots: true },
   tent: { size: [2.6, 2, 3.5], surface: 'hay', shots: true },
   lantern: { size: null, surface: 'metal', shots: false },
+  // Inside the houses. Whatever has no size can be walked through.
+  wardrobe: { size: [1.1, 2.05, 0.6], surface: 'wood', shots: true },
+  dresser: { size: [1.1, 0.9, 0.5], surface: 'wood', shots: true },
+  sofa: { size: [1.7, 0.85, 0.75], surface: 'hay', shots: true },
+  armchair: { size: [0.8, 0.9, 0.75], surface: 'hay', shots: true },
+  nightstand: { size: [0.45, 0.6, 0.4], surface: 'wood', shots: true },
+  bookcase: { size: [1.1, 2, 0.35], surface: 'wood', shots: true },
+  gunrack: { size: [1.5, 1.9, 0.35], surface: 'wood', shots: true },
+  bathtub: { size: [0.85, 0.62, 1.6], surface: 'metal', shots: true },
+  poker: { size: [1.3, 0.8, 1.3], surface: 'wood', shots: true },
+  sacks: { size: [0.9, 0.6, 0.7], surface: 'hay', shots: true },
+  cupboard: { size: [1.5, 2, 0.5], surface: 'wood', shots: true },
+  clock: { size: [0.5, 2, 0.35], surface: 'wood', shots: true },
+  anvil: { size: [0.7, 0.8, 0.5], surface: 'metal', shots: true },
+  chest: { size: [0.9, 0.6, 0.55], surface: 'wood', shots: true },
+  bunk: { size: [1.05, 1.8, 2.1], surface: 'wood', shots: true },
+  lectern: { size: [0.6, 1.15, 0.5], surface: 'wood', shots: true },
+  workbench: { size: [1.9, 0.9, 0.75], surface: 'wood', shots: true },
+  stool: { size: null, surface: 'wood', shots: false },
+  plant: { size: null, surface: 'hay', shots: false },
+  candles: { size: null, surface: 'metal', shots: false },
+  gold: { size: null, surface: 'metal', shots: false },
+  rug: { size: null, surface: 'hay', shots: false },
+  painting: { size: null, surface: 'wood', shots: false },
+  poster: { size: null, surface: 'wood', shots: false },
+  trophy: { size: null, surface: 'wood', shots: false },
+  wheel: { size: null, surface: 'wood', shots: false },
+  skull: { size: null, surface: 'wood', shots: false },
+  campfire: { size: null, surface: 'wood', shots: false },
 } as const satisfies Record<
   string,
   { size: readonly [number, number, number] | null; surface: Surface; shots: boolean }
@@ -476,6 +505,16 @@ export class Plan {
     // Turn 0 faces the way in, whatever the direction of the building.
     const angle = Math.round((Math.atan2(this.#v[0], this.#v[1]) * 180) / Math.PI);
     putProp(this.map, kind, this.point(u, y, v), turn + angle, scale);
+  }
+
+  /** Furniture with its back to a wall of the building, or a picture that hangs from it at `y`. */
+  against(kind: PropKind, side: 'front' | 'back' | 'left' | 'right', k: number, y: number): void {
+    const gap = WALL + (PROPS[kind].size?.[2] ?? 0.05) / 2 + 0.025;
+    const half = this.width / 2;
+    if (side === 'front') this.prop(kind, k, gap, y);
+    else if (side === 'back') this.prop(kind, k, this.depth - gap, y, 180);
+    else if (side === 'left') this.prop(kind, -half + gap, k, y, 90);
+    else this.prop(kind, half - gap, k, y, -90);
   }
 
   sign(text: string, y: number, v = 0): void {

@@ -5,7 +5,9 @@ import {
   type ClockReply,
   EVENT,
   type JoinOptions,
+  OUTLAW_BOT,
   OUTLAW_CHARACTER,
+  OUTLAW_GUN,
   OUTLAW_INPUT,
   OUTLAW_READY,
   OUTLAW_SELF,
@@ -16,7 +18,14 @@ import {
   type RoomOptions,
   ROOMS,
 } from '@dead-noon/protocol';
-import type { CharacterId, OutlawEvent, OutlawMatchSettings, OutlawSnapshot } from '@dead-noon/shared-types';
+import type {
+  BotLevel,
+  CharacterId,
+  GunId,
+  OutlawEvent,
+  OutlawMatchSettings,
+  OutlawSnapshot,
+} from '@dead-noon/shared-types';
 import type { ConnectionStatus } from '../../stores/match.ts';
 import { refuseOther, serverUrl, TOKEN_KEY } from './OnlineSession.ts';
 import { ServerClock } from './ServerClock.ts';
@@ -124,6 +133,14 @@ export class OutlawSession {
 
   team(team: 1 | 2): void {
     if (this.#connected) this.#room.send(OUTLAW_TEAM, { team });
+  }
+
+  gun(gun: GunId): void {
+    if (this.#connected) this.#room.send(OUTLAW_GUN, { gun });
+  }
+
+  bot(order: { level: BotLevel } | { remove: string }): void {
+    if (this.#connected) this.#room.send(OUTLAW_BOT, order);
   }
 
   leave(): void {

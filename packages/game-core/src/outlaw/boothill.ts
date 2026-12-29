@@ -51,6 +51,10 @@ function chapel(map: OutlawMap): void {
   }
   p.block('floor', [-3, 3], [12.4, 14.8], [GROUND, GROUND + 0.3], { colors: ['#6f5438', '#6f5438'] });
   p.prop('coffin', 0, 13.6, GROUND + 0.3, 90);
+  for (const s of [-1, 1]) p.prop('candles', s * 1.5, 14.3, GROUND + 0.3);
+  p.prop('lectern', 2.2, 13, GROUND + 0.3, 180);
+  p.against('piano', 'left', 8.8, GROUND);
+  p.against('painting', 'back', 0, 3);
   // Gallery over the entrance, with a window on the graves.
   p.stairs('v', 7.6, 4, [-5.3, -4.2], GROUND, UP);
   p.floor(UP, undefined, { u: [-5.3, 5.3], v: [WALL, 4] });
@@ -85,10 +89,22 @@ function manor(map: OutlawMap): void {
   ]);
   p.wall('u', 5.2, [-6.8, -2.5], LOW, [{ kind: 'door', at: -5.6 }]);
   p.prop('piano', 3, 9.7, GROUND, 180);
-  p.prop('table', 1.6, 3, GROUND);
-  p.prop('chair', 2.6, 3, GROUND, 90);
+  p.prop('sofa', 3.4, 5, GROUND, 180);
+  p.prop('armchair', 5, 3.4, GROUND, -90);
+  p.prop('table', 3.2, 3.2, GROUND);
+  p.prop('rug', 3.2, 3.4, GROUND);
+  p.prop('clock', -2.1, 5.2, GROUND, 90);
+  p.against('bookcase', 'right', 1.05, GROUND);
+  p.against('trophy', 'back', 4.6, 2.3);
+  p.prop('painting', -2.24, 3.9, 1.9, 90);
+  p.prop('plant', -1.9, 0.6, GROUND);
   p.prop('stove', -6.2, 1, GROUND);
-  p.prop('desk', -5, 9.4, GROUND);
+  p.against('cupboard', 'left', 3.2, GROUND);
+  p.prop('table', -3.5, 4.3, GROUND);
+  p.prop('stool', -4.4, 4.3, GROUND);
+  p.against('desk', 'left', 8.8, GROUND);
+  p.prop('bookcase', -3.5, 5.52, GROUND);
+  p.prop('rug', -4.6, 7.8, GROUND);
   p.stairs('v', stairs.v[1], stairs.v[0], stairs.u, GROUND, UP);
 
   p.floor(UP, stairs);
@@ -105,16 +121,31 @@ function manor(map: OutlawMap): void {
     ],
     left: [{ kind: 'window', at: 3 }],
   });
-  p.wall('u', 5, [-6.8, 5.4], HIGH, [
+  p.wall('u', 5, [-6.8, 6.8], HIGH, [
     { kind: 'door', at: -4 },
     { kind: 'door', at: 2.2, leaf: 'wood' },
+    { kind: 'door', at: 6.1, width: 1.2 },
   ]);
   p.wall('v', 1, [5.1, 10.3], HIGH, [{ kind: 'door', at: 7 }]);
   p.rail('v', 5.55, stairs.v, UP);
   p.rail('u', stairs.v[1] + 0.05, stairs.u, UP);
   p.prop('bed', -5.8, 1.8, UP);
   p.prop('bed', -5.8, 8.8, UP);
-  p.prop('shelf', 3.6, 0.6, UP);
+  p.against('shelf', 'front', 3.5, UP);
+  p.against('wardrobe', 'left', 4.25, UP);
+  p.prop('nightstand', -4.85, 0.95, UP);
+  p.prop('rug', -3.4, 2.6, UP);
+  p.prop('sofa', -0.8, 4.45, UP, 180);
+  p.against('bookcase', 'right', 2.4, UP);
+  p.prop('armchair', 4.6, 4.2, UP, 180);
+  p.prop('rug', 2.4, 2.6, UP);
+  p.against('dresser', 'back', -1.8, UP);
+  p.prop('bathtub', 0.2, 9.2, UP);
+  p.prop('desk', 3.4, 9.4, UP, 180);
+  p.prop('chair', 3.4, 8.5, UP);
+  p.prop('bookcase', 3.9, 5.32, UP);
+  p.prop('painting', -1.4, 5.14, UP + 1.7);
+  p.prop('candles', -0.2, 5.6, UP);
   p.gable(TOP, 2.2, 'u', '#3f4046');
   p.porch(2, { open: 'left' });
   p.room(0, TOP);
@@ -139,8 +170,12 @@ function crypt(map: OutlawMap): void {
     { kind: 'door', at: -3.4 },
     { kind: 'door', at: 3.2, leaf: 'vault' },
   ]);
-  p.prop('tomb', -3.6, 2.2, GROUND);
-  p.prop('tomb', 3.6, 2.2, GROUND);
+  p.prop('tomb', -3.6, 1.6, GROUND);
+  p.prop('tomb', 3.6, 1.6, GROUND);
+  for (const u of [-4.9, -1.2, 1.2, 4.9]) p.prop('candles', u, 3.9, GROUND);
+  p.prop('candles', -0.8, 8.4, GROUND);
+  p.prop('gold', 1.4, 8.3, GROUND);
+  p.prop('skull', -4.6, 8.2, GROUND, 140);
   p.prop('tomb', 0.2, 6.8, GROUND);
   p.prop('coffin', 4.6, 7.4, GROUND);
   p.flatRoof(UP, 1.1, 0.85, { side: 'back', u: [1, 2.4] });
@@ -165,10 +200,17 @@ function cabin(map: OutlawMap): void {
     right: [{ kind: 'window', at: 3 }],
   });
   p.floor(GROUND);
-  p.wall('u', 4.4, [-4.3, 1.4], LOW, [{ kind: 'door', at: -1.4 }]);
-  p.prop('bed', -3.4, 6.6, GROUND);
+  p.prop('bed', -3.4, 6.6, GROUND, 180);
+  p.against('chest', 'back', -1.9, GROUND);
+  p.against('dresser', 'left', 3.4, GROUND);
+  p.against('cupboard', 'right', 5.2, GROUND);
+  p.prop('armchair', 1.2, 6.8, GROUND, 180);
+  p.prop('rug', -0.4, 4.4, GROUND);
+  p.against('trophy', 'back', -0.4, 2.2);
+  p.against('painting', 'left', 2, 1.9);
+  p.against('gunrack', 'front', 0, GROUND);
   p.prop('table', 2.6, 2, GROUND);
-  p.prop('chair', 1.6, 2.2, GROUND, -90);
+  p.prop('chair', 1.6, 2.2, GROUND, 90);
   p.prop('stove', 3.7, 7.2, GROUND);
   p.gable(UP, 1.9, 'u', '#4a4038');
   p.porch(1.8);
@@ -194,6 +236,11 @@ function workshop(map: OutlawMap): void {
   p.prop('coffin', 3.8, 2.4, GROUND, 90);
   p.prop('desk', 0, 6.8, GROUND);
   p.prop('crate', 5, 4.2, GROUND, 0, 0.8);
+  p.against('workbench', 'back', -2.6, GROUND);
+  p.prop('anvil', 2.2, 5.6, GROUND);
+  p.against('wheel', 'right', 2.6, GROUND);
+  p.against('sacks', 'front', -2.2, GROUND);
+  p.against('poster', 'back', 1.6, 1.7);
   p.flatRoof(UP, 1.2, 0.85, { side: 'back', u: [-1.4, 0.2] });
   p.ladder(-0.6, UP);
   p.prop('crate', 2.4, 4, UP);
@@ -223,10 +270,10 @@ function field(map: OutlawMap): void {
   put('wagon', 7.4, 22, 0);
   put('coffin', 1.4, 14.6, 90);
   put('coffin', -1, 1.4, 0);
-  put('crate', -8, -3.4);
+  put('crate', -7.4, -6.8);
   put('barrel', -8.2, 14.6);
   put('barrel', 8.3, 1.4);
-  put('crate', 8, 20.2, 0, 0.8);
+  put('crate', 8, 19.2, 0, 0.8);
   put('well', -12.4, -6.4);
   put('rock', -19.6, -22, 0, 1.2);
   put('rock', 14, -20.4);
@@ -246,6 +293,11 @@ function field(map: OutlawMap): void {
     [15, 30.4],
   ] as const)
     put('grave', x, z);
+  put('skull', -9.4, -20, 60);
+  put('skull', 11, 20.4, 160);
+  put('campfire', 11.4, 24);
+  put('candles', 1.4, -10.6);
+  put('candles', -1.6, 6.2);
   putFence(map, [-8.4, -12], [-8.4, -5], 'bars');
   putFence(map, [8.2, 3], [8.2, 8], 'bars');
   putFence(map, [-7.4, 20.6], [-2, 20.6], 'bars');

@@ -19,44 +19,44 @@ export const OUTLAW_RULES = {
     rollEye: 0.72,
     /** Rate at which the eyes follow a change of stance. */
     eyeRate: 13,
-    walk: 4.3,
-    run: 6.7,
-    crouch: 2.2,
-    climb: 2.9,
+    walk: 5.4,
+    run: 8.5,
+    crouch: 2.9,
+    climb: 4,
     /** Multipliers of the walking speed. */
-    backwards: 0.82,
-    aiming: 0.62,
+    backwards: 0.88,
+    aiming: 0.7,
     healing: 0.55,
     /** How fast the velocity approaches the wanted one, on the ground and in the air. */
-    groundRate: 13,
-    stopRate: 16,
-    airRate: 2.4,
-    gravity: 14.5,
-    jump: 4.9,
+    groundRate: 19,
+    stopRate: 21,
+    airRate: 5,
+    gravity: 17,
+    jump: 5.6,
     /** Tallest ledge walked over without jumping. */
     step: 0.42,
     /** Tallest obstacle that a jump pulls the player over, such as a window sill. */
     vault: 1.25,
-    vaultRise: 4.4,
-    vaultSpeed: 4.2,
+    vaultRise: 6,
+    vaultSpeed: 5.4,
   },
   roll: {
-    time: 0.5,
-    speed: 8.6,
-    endSpeed: 4.6,
-    cooldown: 1.25,
+    time: 0.42,
+    speed: 11,
+    endSpeed: 6.4,
+    cooldown: 0.85,
     /** After the roll the hands still need a moment before they can shoot. */
-    recovery: 0.18,
+    recovery: 0.08,
   },
   stamina: {
     max: 100,
-    run: 15,
-    roll: 34,
-    jump: 7,
-    vault: 12,
-    regen: 21,
+    run: 9,
+    roll: 24,
+    jump: 4,
+    vault: 6,
+    regen: 30,
     /** Seconds without effort before it starts to come back. */
-    rest: 0.7,
+    rest: 0.45,
     /** Someone out of breath cannot run again below this. */
     recovered: 25,
   },
@@ -79,25 +79,23 @@ export const OUTLAW_RULES = {
     damage: 135,
   },
 
-  /** What everyone is born with. No bandages and no special guns. */
-  start: { rounds: 12 },
-  maxAmmo: { revolver: 30, rifle: 14, shell: 8 },
+  /** Spare rounds that come with the chosen gun. */
+  start: { rounds: 60 },
+  maxAmmo: { revolver: 240, rifle: 180, shell: 180 },
   /** Rounds in a box, by type. */
-  boxes: { revolver: 8, rifle: 5, shell: 3 },
+  boxes: { revolver: 60, rifle: 40, shell: 40 },
 
   loot: {
     /** Items on the ground at the same time with `reference` players; fewer players get a share. */
     reference: 8,
-    weapon: { max: 3, min: 1, everyMs: [45_000, 75_000] },
+    weapon: { max: 12, min: 6, everyMs: [12_000, 24_000] },
     ammo: { max: 6, min: 3, everyMs: [22_000, 36_000] },
     bandage: { max: 3, min: 1, everyMs: [45_000, 60_000] },
-    /** Special guns in the whole match, held or on the ground, on top of one for every two players. */
-    extraWeapons: 3,
-    perRegion: 2,
+    perRegion: 3,
     playerDistance: 9,
-    itemDistance: 6,
+    itemDistance: 4,
     retryMs: 3_000,
-    maxDropped: 6,
+    maxDropped: 8,
     droppedMs: 35_000,
   },
   reach: 2.3,

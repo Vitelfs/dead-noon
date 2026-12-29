@@ -80,9 +80,12 @@ export function reach(
 export function gripHand(
   gun: THREE.Object3D,
   bones: Bones,
+  side: 'R' | 'L' = 'R',
 ): { wrist: THREE.Vector3; hand: THREE.Quaternion } {
   const hand = gun.getWorldQuaternion(new THREE.Quaternion()).multiply(GUN_TO_HAND);
-  const palm = bones('gunHand').position.clone().applyQuaternion(hand);
+  const palm = bones('gunHand').position.clone();
+  if (side === 'L') palm.x *= -1;
+  palm.applyQuaternion(hand);
   return { wrist: gun.getWorldPosition(new THREE.Vector3()).sub(palm), hand };
 }
 
@@ -103,8 +106,8 @@ export function supportHand(
   const hand = world.clone().multiply(new THREE.Quaternion().setFromRotationMatrix(basis.makeBasis(x, y, z)));
   // From the wrist to the middle of the palm.
   const palm = DOWN.clone()
-    .multiplyScalar(0.075)
-    .add(new THREE.Vector3(-0.024, 0, 0))
+    .multiplyScalar(0.115)
+    .add(new THREE.Vector3(-0.038, 0, 0))
     .applyQuaternion(hand);
   return { wrist: gun.localToWorld(at.clone()).sub(palm), hand };
 }

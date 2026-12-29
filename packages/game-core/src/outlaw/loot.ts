@@ -8,7 +8,7 @@ import {
   type Point,
 } from '@dead-noon/shared-types';
 import { range, type Rng } from '../rng.ts';
-import { GUNS, STARTER } from './guns.ts';
+import { GUNS } from './guns.ts';
 import type { LootPoint } from './plan.ts';
 import type { OutlawRules } from './rules.ts';
 
@@ -51,8 +51,8 @@ export class LootSystem {
   }
 
   count(kind: LootKind): number {
-    // A starter left behind is not a special one and takes no place.
-    return this.items.filter((i) => i.kind === kind && (kind !== 'weapon' || i.type !== STARTER)).length;
+    // What players leave behind is on top of it.
+    return this.items.filter((i) => i.kind === kind && !i.dropped).length;
   }
 
   /** Empties the town and fills it for a new match. */
@@ -122,17 +122,16 @@ export class LootSystem {
     if (kind === 'ammo') {
       // Boxes follow the guns in play: nobody needs shells when there is no shotgun around.
       return this.#weighted(AMMO_TYPES, (type) =>
-        type === 'revolver' ? 3 + players * 0.5 : held.filter((g) => GUNS[g].ammo === type).length * 2.2,
+        type === 'revolver'
+          ? 2 + players * 0.4
+          : 0.6 + held.filter((g) => GUNS[g].ammo === type).length * 2.2,
       );
     }
-    const inPlay = [
-      ...held.filter((g) => g !== STARTER),
-      ...this.items.filter((i) => i.kind === 'weapon' && i.type !== STARTER).map((i) => i.type),
-    ];
-    if (inPlay.length >= this.rules.loot.extraWeapons + Math.ceil(players / 2)) return null;
-    return this.#weighted(GUN_IDS, (id) =>
-      inPlay.filter((g) => g === id).length < GUNS[id].limit ? GUNS[id].rarity : 0,
-    );
+    // What is missing comes first, so every gun can be found somewhere.
+    return this.#weighted(GUN_IDS, (id) => {
+      const there = this.items.filter((i) => i.kind === 'weapon' && i.type === id).length;
+      return there < GUNS[id].limit ? GUNS[id].rarity / (1 + there * 4) : 0;
+    });
   }
 
   #weighted<T>(options: readonly T[], weight: (option: T) => number): T | null {

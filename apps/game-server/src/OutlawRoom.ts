@@ -11,13 +11,17 @@ import {
   CLOCK,
   clockRequestSchema,
   EVENT,
+  OUTLAW_BOT,
   OUTLAW_CHARACTER,
+  OUTLAW_GUN,
   OUTLAW_INPUT,
   OUTLAW_READY,
   OUTLAW_SELF,
   OUTLAW_SETTINGS,
   OUTLAW_TEAM,
+  outlawBotSchema,
   outlawCharacterSchema,
+  outlawGunSchema,
   outlawInputSchema,
   outlawReadySchema,
   outlawSettingsSchema,
@@ -100,6 +104,14 @@ export class OutlawRoom extends Room<{ state: OutlawState; metadata: RoomMetadat
     this.#on(OUTLAW_TEAM, 'actions', outlawTeamSchema, (client, { team }) =>
       this.engine.chooseTeam(client.sessionId, team),
     );
+    this.#on(OUTLAW_GUN, 'actions', outlawGunSchema, (client, { gun }) =>
+      this.engine.chooseGun(client.sessionId, gun),
+    );
+    this.#on(OUTLAW_BOT, 'actions', outlawBotSchema, (client, order) => {
+      const now = performance.now();
+      if ('level' in order) this.engine.addBot(client.sessionId, order.level, now);
+      else this.engine.removeBot(client.sessionId, order.remove, now);
+    });
     this.#on(CLOCK, 'actions', clockRequestSchema, (client, { c }) =>
       client.send(CLOCK, { c, s: performance.now() }),
     );

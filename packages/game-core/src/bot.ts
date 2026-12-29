@@ -74,7 +74,7 @@ export class BotBrain {
   #lastTick = 0;
   #finishAt = 0;
   #cruel = false;
-  #target = { x: 0, y: 1.2 };
+  #target = { x: 0, y: 1 };
 
   constructor(
     private readonly engine: MatchEngine,
@@ -154,7 +154,7 @@ export class BotBrain {
     const head = this.#rng() < config.headshotChance;
     this.#target = {
       x: gaussian(this.#rng) * config.aimError * 0.6,
-      y: (head ? 1.67 : 1.2) + gaussian(this.#rng) * config.aimError * 0.6,
+      y: (head ? 1.55 : 1) + gaussian(this.#rng) * config.aimError * 0.6,
     };
   }
 

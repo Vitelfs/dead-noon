@@ -63,12 +63,15 @@ function car(
     p.stairs('v', from, to, [-0.7, 0.7], 0, DECK);
   p.ladder(half - 0.6, CAR_ROOF);
   if (windows) {
-    p.prop('chair', -half + 1.2, 0.7, DECK);
-    p.prop('chair', -half + 1.2, 2.3, DECK, 180);
-    p.prop('chair', half - 1.2, 0.7, DECK);
+    p.against('sofa', 'left', 1.5, DECK);
+    p.against('sofa', 'right', 1.5, DECK);
+    p.prop('rug', 0, 1.5, DECK);
+    for (const s of [-1, 1]) p.against('painting', 'back', s * 1.6, DECK + 1.6);
   } else {
     p.prop('crate', -half + 0.8, 0.8, DECK, 0, 0.9);
     p.prop('barrel', half - 0.7, 2.3, DECK);
+    p.prop('sacks', half - 0.8, 0.65, DECK);
+    p.prop('gold', -half + 0.6, 2.4, DECK);
   }
   map.landmarks.push({ kind: 'wheels', at: [0, 0, z - half], turn: 0, length });
   p.room(DECK - WALL, CAR_ROOF);
@@ -97,9 +100,23 @@ function station(map: OutlawMap): void {
   p.block('counter', [-4.7, -1.6], [6.4, 7], [GROUND, GROUND + 1.1], { colors: ['#5a3a24', '#7d5631'] });
   p.prop('pew', 0.4, 3.4, GROUND);
   p.prop('pew', 4.2, 3.4, GROUND);
+  p.prop('pew', 0.4, 5.6, GROUND);
+  p.prop('pew', 4.2, 5.6, GROUND);
+  p.prop('rug', 2.4, 4.5, GROUND);
+  p.against('clock', 'front', 0, GROUND);
+  p.against('chest', 'right', 4.4, GROUND);
+  p.against('sacks', 'back', 3, GROUND);
+  p.prop('plant', 8.3, 0.7, GROUND);
+  for (const u of [-1, 1]) p.against('poster', 'front', u, 1.8);
+  p.against('painting', 'back', -2.6, 2);
+  p.against('trophy', 'back', 4.4, 2.4);
   p.prop('stove', 5.2, 9.2, GROUND);
   p.prop('desk', -7, 1, GROUND);
-  p.prop('safe', -8.1, 9, GROUND);
+  p.prop('chair', -7, 1.9, GROUND, 180);
+  p.against('bookcase', 'left', 6.6, GROUND);
+  p.prop('rug', -6.8, 5, GROUND);
+  p.against('sofa', 'back', -6.2, GROUND);
+  p.against('safe', 'left', 9, GROUND);
   p.stairs('v', stairs.v[1], stairs.v[0], stairs.u, GROUND, UP);
 
   p.floor(UP, stairs);
@@ -114,18 +131,34 @@ function station(map: OutlawMap): void {
       { kind: 'window', at: -5 },
       { kind: 'window', at: 2 },
     ],
-    left: [{ kind: 'window', at: 5 }],
+    left: [{ kind: 'window', at: 3 }],
   });
-  p.wall('u', 4.8, [-8.8, 7.4], HIGH, [
+  p.wall('u', 4.8, [-8.8, 8.8], HIGH, [
     { kind: 'door', at: -6, leaf: 'wood' },
     { kind: 'door', at: 3 },
+    { kind: 'door', at: 8.1, width: 1.2 },
   ]);
   p.wall('v', -1, [WALL, 4.7], HIGH, [{ kind: 'door', at: 3 }]);
   p.rail('v', 7.55, stairs.v, UP);
   p.rail('u', stairs.v[1] + 0.05, stairs.u, UP);
   p.prop('bed', -7.8, 1.8, UP);
-  p.prop('desk', 4, 0.9, UP);
-  p.prop('table', 0, 7.4, UP);
+  p.prop('nightstand', -6.9, 0.45, UP);
+  p.prop('wardrobe', -1.45, 1.2, UP, -90);
+  p.prop('dresser', -3.4, 4.42, UP, 180);
+  p.prop('rug', -5, 2.6, UP);
+  p.prop('desk', 3.4, 0.9, UP);
+  p.prop('chair', 3.4, 1.8, UP, 180);
+  p.against('bookcase', 'right', 1.6, UP);
+  p.prop('sofa', 5.5, 4.3, UP, 180);
+  p.prop('rug', 3.6, 2.8, UP);
+  p.prop('poker', 0, 7.4, UP);
+  p.prop('chair', 1.1, 7.4, UP, -90);
+  p.prop('chair', -1.1, 7.6, UP, 90);
+  p.prop('rug', 0, 7.2, UP);
+  p.against('sofa', 'back', -1.6, UP);
+  p.against('bookcase', 'back', 4.4, UP);
+  p.prop('bunk', -8.2, 8.6, UP);
+  p.prop('painting', -1.6, 4.94, UP + 1.7);
   p.gable(TOP, 2.4, 'u', '#74452f');
   p.porch(3, { open: 'right' });
   p.sign('RED MESA', TOP + 0.55);
@@ -165,6 +198,15 @@ function warehouse(map: OutlawMap): void {
   p.prop('barrel', 7.6, 1, GROUND);
   p.prop('barrel', 7.6, 1.9, GROUND);
   p.prop('hay', 3.4, 6.2, GROUND);
+  p.against('workbench', 'right', 10.8, GROUND);
+  p.against('sacks', 'back', 1.6, GROUND);
+  p.against('sacks', 'back', 2.6, GROUND);
+  p.against('chest', 'left', 6.6, GROUND);
+  p.prop('desk', -5.4, 10.8, GROUND, 180);
+  p.against('wheel', 'front', 0.6, GROUND);
+  p.against('poster', 'front', -0.6, 1.8);
+  p.against('bookcase', 'back', -1.4, UP);
+  p.prop('sacks', 5.6, 11.8, UP);
   p.stairs('v', 3.6, 7.2, [6.9, 8.3], GROUND, UP);
   p.floor(UP, undefined, { u: [-8.3, 8.3], v: [7.2, 12.3] });
   p.rail('u', 7.25, [-8.3, 6.9], UP);
@@ -200,9 +242,17 @@ function telegraph(map: OutlawMap): void {
     left: [{ kind: 'window', at: 3 }],
   });
   p.floor(GROUND);
-  p.wall('u', 4.4, [-3.8, 1], LOW);
-  p.prop('desk', 1.6, 3, GROUND);
-  p.prop('shelf', -2.6, 7.5, GROUND);
+  p.block('counter', [-3.8, 0.6], [4.1, 4.6], [GROUND, GROUND + 1.08], { colors: ['#5a3a24', '#7d5631'] });
+  p.against('desk', 'right', 4.8, GROUND);
+  p.prop('stool', 2.6, 4.8, GROUND);
+  p.against('shelf', 'back', -2.4, GROUND);
+  p.against('clock', 'front', 0, GROUND);
+  p.against('sofa', 'left', 2, GROUND);
+  p.against('wardrobe', 'right', 7, GROUND);
+  p.prop('rug', -0.6, 2.4, GROUND);
+  p.prop('plant', 3.4, 0.6, GROUND);
+  p.against('painting', 'right', 1.8, 1.9);
+  p.against('poster', 'back', -0.2, 1.7);
   p.flatRoof(UP, 1.2, 0.85, { side: 'back', u: [-2.6, -1.2] });
   p.ladder(-1.9, UP);
   p.prop('crate', 1.4, 3.4, UP);
@@ -231,11 +281,20 @@ function inn(map: OutlawMap): void {
   });
   p.floor(GROUND);
   p.block('counter', [-4.4, -3.7], [3.2, 8.4], [GROUND, GROUND + 1.08], { colors: ['#6d4024', '#8d5a34'] });
-  p.prop('shelf', -6.55, 5.4, GROUND, 90);
-  p.prop('table', 1.6, 3.6, GROUND);
-  p.prop('chair', 2.6, 3.6, GROUND, 90);
-  p.prop('table', 0.4, 7.4, GROUND);
-  p.prop('chair', -0.6, 7.4, GROUND, -90);
+  p.against('shelf', 'left', 5.4, GROUND);
+  for (const v of [3.8, 5, 6.2, 7.4]) p.prop('stool', -3.2, v, GROUND);
+  p.prop('poker', 1.6, 3.4, GROUND);
+  p.prop('chair', 2.7, 3.4, GROUND, -90);
+  p.prop('chair', 0.5, 3.6, GROUND, 90);
+  p.prop('poker', 0.4, 7.4, GROUND);
+  p.prop('chair', -0.7, 7.4, GROUND, 90);
+  p.prop('chair', 1.5, 7.2, GROUND, -90);
+  p.prop('rug', 1, 5.4, GROUND);
+  p.against('piano', 'right', 4.5, GROUND);
+  p.against('clock', 'back', 0.4, GROUND);
+  p.against('trophy', 'back', -1.6, 2.3);
+  p.prop('plant', 6.3, 0.7, GROUND);
+  p.against('poster', 'front', 2, 1.8);
   p.stairs('v', stairs.v[1], stairs.v[0], stairs.u, GROUND, UP);
   p.floor(UP, stairs);
   p.storey(HIGH, {
@@ -249,16 +308,32 @@ function inn(map: OutlawMap): void {
       { kind: 'window', at: 2.4 },
     ],
   });
-  p.wall('u', 5.4, [-6.8, 5.4], HIGH, [
+  p.wall('u', 5.4, [-6.8, 6.8], HIGH, [
     { kind: 'door', at: -4, leaf: 'wood' },
     { kind: 'door', at: 2 },
+    { kind: 'door', at: 6.1, width: 1.2 },
   ]);
   p.wall('v', -1.6, [WALL, 5.3], HIGH);
   p.rail('v', 5.55, stairs.v, UP);
   p.rail('u', stairs.v[1] + 0.05, stairs.u, UP);
   p.prop('bed', -6, 1.6, UP);
-  p.prop('bed', -6, 9, UP);
+  p.prop('nightstand', -5.05, 0.45, UP);
+  p.against('wardrobe', 'left', 4, UP);
+  p.prop('dresser', -2, 3.6, UP, -90);
+  p.prop('rug', -4, 2.6, UP);
+  p.prop('bed', 5.9, 1.6, UP);
+  p.prop('nightstand', 4.95, 0.45, UP);
+  p.against('wardrobe', 'right', 3.25, UP);
+  p.prop('armchair', -0.9, 4.6, UP, 90);
+  p.prop('rug', 2.4, 2.8, UP);
+  p.prop('bed', -6, 9.6, UP, 180);
+  p.against('bookcase', 'left', 6.8, UP);
+  p.prop('bathtub', -4.2, 9.8, UP);
+  p.against('sofa', 'back', -0.4, UP);
   p.prop('table', 1.4, 8.4, UP);
+  p.prop('chair', 2.4, 8.4, UP, -90);
+  p.prop('rug', 0.4, 8, UP);
+  p.prop('painting', 0, 5.54, UP + 1.7);
   p.flatRoof(TOP, 1.3);
   p.porch(2, { open: 'left' });
   p.sign('LAST STOP INN', TOP + 0.35);
@@ -285,6 +360,11 @@ function shed(map: OutlawMap): void {
   p.prop('cart', 0.8, 3.8, GROUND);
   p.prop('barrel', 5.4, 1, GROUND);
   p.prop('crate', -5, 7.6, GROUND);
+  p.against('workbench', 'right', 4.2, GROUND);
+  p.prop('anvil', -2.6, 5.8, GROUND);
+  p.against('wheel', 'back', -2.2, GROUND);
+  p.against('sacks', 'front', 1.2, GROUND);
+  p.against('gunrack', 'left', 1.9, GROUND);
   p.gable(UP, 2, 'u', '#54412f');
   p.room(0, STOREY);
   p.loot(3.4, 6, GROUND, ...ANY);
@@ -345,7 +425,13 @@ function outdoors(map: OutlawMap): void {
   put('crate', 21, 1.4);
   put('hay', -20.6, 22.8, 90);
   put('coffin', 5, 33);
-  put('barrel', 20, -8.6);
+  put('barrel', 21.8, -8.6);
+  put('campfire', 11.6, 34.6);
+  put('skull', -13, -39, 40);
+  put('skull', 18.4, 31.6, 210);
+  put('chest', -5.4, 17.6, 90);
+  put('sacks', -4.2, -5.4, 90);
+  put('wheel', 6.2, 28.4, 90);
   putTower(map, -4.6, -21.6);
   putFence(map, [-20, 31], [-9, 31]);
   putFence(map, [15.6, -25], [21, -25]);

@@ -1,5 +1,5 @@
 import { type AmmoType, AMMO_TYPES, GUN_IDS, type GunId, type Point, POSE } from '@dead-noon/shared-types';
-import { type GunConfig, GUNS, STARTER } from './guns.ts';
+import { type GunConfig, GUNS, STARTER, TWIN } from './guns.ts';
 import { OUTLAW_DT, type OutlawRules } from './rules.ts';
 import type { World } from './world.ts';
 
@@ -73,6 +73,9 @@ export const ACTOR_FIELDS = [
   /** Gun in each slot, as its position in GUN_IDS plus one. 0 is an empty slot. */
   'gun0',
   'gun1',
+  /** 1 when there are two of that gun, one for each hand. */
+  'twin0',
+  'twin1',
   'rounds0',
   'rounds1',
   'reserve0',
@@ -125,7 +128,17 @@ export const gunIn = (a: Actor, slot: number): GunId | null => GUN_IDS[(slot ? a
 export const heldGun = (a: Actor): GunConfig => GUNS[gunIn(a, a.slot) ?? STARTER];
 export const roundsIn = (a: Actor, slot: number) => (slot ? a.rounds1 : a.rounds0);
 
-export function setGun(a: Actor, slot: number, gun: GunId | null, rounds: number): void {
+export const isTwin = (a: Actor, slot = a.slot) => (slot ? a.twin1 : a.twin0) === 1;
+export const capacityOf = (a: Actor, slot = a.slot) =>
+  GUNS[gunIn(a, slot) ?? STARTER].capacity * (isTwin(a, slot) ? 2 : 1);
+export const reloadTimeOf = (a: Actor) => heldGun(a).reloadTime * (isTwin(a) ? TWIN.reload : 1);
+export const cooldownOf = (a: Actor) => heldGun(a).cooldown * (isTwin(a) ? TWIN.cooldown : 1);
+export const zoomOf = (a: Actor) => (isTwin(a) ? TWIN.zoom : heldGun(a).zoom);
+/** Two guns take turns. This tells which hand has just fired. */
+export const firedLeft = (a: Actor) => isTwin(a) && roundsIn(a, a.slot) % 2 === 1;
+
+export function setGun(a: Actor, slot: number, gun: GunId | null, rounds: number, twin = false): void {
+  a[`twin${slot as SlotIndex}`] = twin ? 1 : 0;
   a[`gun${slot as SlotIndex}`] = gun ? code(gun) : 0;
   a[`rounds${slot as SlotIndex}`] = rounds;
 }
@@ -141,14 +154,31 @@ export function addReserve(a: Actor, type: AmmoType, amount: number, rules: Outl
   return taken;
 }
 
-export function createActor(rules: OutlawRules, x: number, y: number, z: number, yaw: number): Actor {
+/** Hands over the gun that a player chose. A long one comes with the revolver in the belt. */
+export function equip(a: Actor, gun: GunId, rules: OutlawRules): void {
+  const { slot } = GUNS[gun];
+  a.gun0 = a.gun1 = a.twin0 = a.twin1 = a.rounds0 = a.rounds1 = 0;
+  a.reserve0 = a.reserve1 = a.reserve2 = 0;
+  if (slot === 0) setGun(a, GUNS[STARTER].slot, STARTER, GUNS[STARTER].capacity);
+  setGun(a, slot, gun, GUNS[gun].capacity);
+  a.slot = slot;
+  for (const type of new Set([GUNS[gun].ammo, GUNS[STARTER].ammo]))
+    addReserve(a, type, rules.start.rounds, rules);
+}
+
+export function createActor(
+  rules: OutlawRules,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  gun: GunId = STARTER,
+): Actor {
   const a = unpackActor([]);
   Object.assign(a, { x, y, z, yaw, eye: rules.move.eye, grounded: 1, stamina: rules.stamina.max });
   a.health = rules.maxHealth;
   a.dynamite = rules.dynamite.start;
-  a.slot = GUNS[STARTER].slot;
-  setGun(a, a.slot, STARTER, GUNS[STARTER].capacity);
-  addReserve(a, GUNS[STARTER].ammo, rules.start.rounds, rules);
+  equip(a, gun, rules);
   return a;
 }
 
@@ -172,7 +202,9 @@ export function spreadOf(a: Actor, rules: OutlawRules): number {
   const gun = heldGun(a);
   const pace = Math.min(1.4, Math.hypot(a.vx, a.vz) / rules.move.walk);
   const stance = a.crouched ? 0.75 : 1;
-  const still = gun.hipSpread + (gun.aimSpread - gun.hipSpread) * a.aim;
+  const still = isTwin(a)
+    ? (gun.hipSpread + 0.012) * TWIN.spread * (1 - TWIN.aim * a.aim)
+    : gun.hipSpread + (gun.aimSpread - gun.hipSpread) * a.aim;
   return (
     still * stance +
     gun.moveSpread * pace * (1 - a.aim * 0.6) +
@@ -190,7 +222,8 @@ export function poseOf(a: Actor): number {
     (a.heal > 0 ? POSE.healing : 0) |
     (a.roll > 0 ? POSE.rolling : 0) |
     (a.climbing ? POSE.climbing : 0) |
-    (a.toss > 0 ? POSE.throwing : 0)
+    (a.toss > 0 ? POSE.throwing : 0) |
+    (isTwin(a) ? POSE.twin : 0)
   );
 }
 
@@ -464,6 +497,7 @@ function handle(a: Actor, buttons: number, pressed: number, rules: OutlawRules, 
   const gun = heldGun(a);
   const rounds = `rounds${a.slot as SlotIndex}` as const;
   const reserve = reserveKey(gun.ammo);
+  const capacity = capacityOf(a);
 
   a.cooldown = countDown(a.cooldown, dt);
   if (!handsBusy) a.equip = countDown(a.equip, dt);
@@ -528,17 +562,17 @@ function handle(a: Actor, buttons: number, pressed: number, rules: OutlawRules, 
     } else {
       a.reload = countDown(a.reload, dt);
       if (a.reload === 0) {
-        const loaded = Math.min(gun.reloadsAll ? gun.capacity : 1, gun.capacity - a[rounds], a[reserve]);
+        const loaded = Math.min(gun.reloadsAll ? capacity : 1, capacity - a[rounds], a[reserve]);
         a[rounds] += loaded;
         a[reserve] -= loaded;
         acts |= ACT.round;
-        if (a[rounds] < gun.capacity && a[reserve] > 0) a.reload = gun.reloadTime;
+        if (a[rounds] < capacity && a[reserve] > 0) a.reload = reloadTimeOf(a);
       }
     }
-  } else if (a[rounds] < gun.capacity && a[reserve] > 0) {
+  } else if (a[rounds] < capacity && a[reserve] > 0) {
     if (pressed & BUTTON.reload || (a.want > 0 && a[rounds] === 0)) {
       // Asked too early, e.g. right after a shot, it begins as soon as the hands are free.
-      a.reload = Math.max(a.equip, a.cooldown) + gun.reloadStart + gun.reloadTime;
+      a.reload = Math.max(a.equip, a.cooldown) + gun.reloadStart + reloadTimeOf(a);
       a.want = 0;
       acts |= ACT.reloadStart;
     }
@@ -549,7 +583,7 @@ function handle(a: Actor, buttons: number, pressed: number, rules: OutlawRules, 
   a.want = 0;
   if (a[rounds] === 0) return acts | ACT.dry;
   a[rounds] -= 1;
-  a.cooldown = gun.cooldown;
+  a.cooldown = cooldownOf(a);
   a.shots += 1;
   return acts | ACT.shot;
 }

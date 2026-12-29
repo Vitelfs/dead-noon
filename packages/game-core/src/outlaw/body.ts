@@ -21,10 +21,10 @@ const ZONES: Record<HitZone, OutlawZone> = {
 /** Same body as in the duel, except that both arms hold the gun in front of the chest. */
 const BODY: readonly Capsule[] = [
   ...HITBOXES.filter((b) => !b.zone.endsWith('Arm')).map((b) =>
-    b.zone === 'torso' ? { ...b, radius: 0.22 } : b,
+    b.zone === 'torso' ? { ...b, radius: 0.25 } : b,
   ),
-  { zone: 'gunArm', a: [-0.24, 1.38, 0], b: [-0.12, 1.26, 0.36], radius: 0.08 },
-  { zone: 'offArm', a: [0.24, 1.38, 0], b: [0.02, 1.26, 0.42], radius: 0.08 },
+  { zone: 'gunArm', a: [-0.27, 1.16, 0], b: [-0.12, 1.1, 0.34], radius: 0.09 },
+  { zone: 'offArm', a: [0.27, 1.16, 0], b: [0.02, 1.1, 0.38], radius: 0.09 },
 ];
 const STANDING_EYE = 1.62;
 

@@ -46,7 +46,7 @@ Teclas, sensibilidade, qualidade gráfica, tremor de câmera, sangue e volumes f
 
 ## Outlaw
 
-Em primeira pessoa, de 2 a 8 jogadores. Entre em **Jogar → Entrar numa cidade**.
+Em primeira pessoa, de 2 a 8 jogadores, contando os bots. Entre em **Jogar → Entrar numa cidade**.
 
 - **Modos:** Deathmatch (todos contra todos) e Team Deathmatch (dois bandos, sem fogo amigo).
 - **Mapas:** Dustfall, Boot Hill, Silver Gulch e Red Mesa.
@@ -64,8 +64,11 @@ Em primeira pessoa, de 2 a 8 jogadores. Entre em **Jogar → Entrar numa cidade*
 
 - Cada um começa o round com 3 dinamites. Morrer não devolve as que já foram usadas, e a explosão também fere quem jogou.
 - Mirar com o botão direito aproxima a visão e deixa só um ponto no centro. Formato, cor, tamanho e contorno da mira ficam em Configurações.
-- Todos nascem com um revólver, 6 balas no tambor e 12 na reserva. Armas especiais, munição e bandagens ficam pela cidade e são poucas.
-- Cabem uma arma longa e uma curta. Largar ou morrer com uma arma especial a deixa no chão por 35 s.
+- **Bots:** na sala, antes de começar, quem a criou adiciona bots de nível Fácil, Médio ou Difícil, e pode tirá-los. Dá para jogar só contra eles.
+- Todo pente leva 60 balas, e cada um começa com mais 60 na reserva.
+- A arma inicial é escolhida na sala, na contagem e a cada morte, com o mouse ou as teclas de 1 a 6. Vale a partir do próximo renascimento.
+- Todas as armas aparecem no chão. Pegar uma igual à que está na mão forma um par: atira com as duas, com 120 balas somadas e menos precisão.
+- Cabem uma arma longa e uma curta. Largar uma arma ou morrer com ela a deixa no chão por 35 s.
 - A vida não volta sozinha: cada bandagem cura 25 em 3 s, e atirar, correr, rolar ou levar um tiro interrompe.
 - A partida abre em tela cheia. Nela, Chrome e Edge entregam Ctrl+W e outros atalhos ao jogo, o que exige HTTPS ou localhost. Firefox e Safari não permitem isso: neles o jogo só consegue pedir confirmação antes de fechar, e quem agacha andando deve preferir C.
 - Partidas de Outlaw ainda não contam para estatísticas, reputação ou ranking.
