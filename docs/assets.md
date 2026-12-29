@@ -2,14 +2,16 @@
 
 Toda a arte atual é original e gerada por código: não há modelo, textura ou áudio de terceiros. O manifesto está em `apps/web/src/game/assets/manifest.ts`.
 
-| O quê                    | Onde                                          |
-| ------------------------ | --------------------------------------------- |
-| Personagens e esqueleto  | `game/characters/buildCharacter.ts`, `rig.ts` |
-| Revólveres               | `game/weapons/buildRevolver.ts`               |
-| Poses e animações        | `game/animation/clips.ts`                     |
-| Cenários, objetos e céu  | `game/environment/`                           |
-| Sangue e pedaços         | `game/effects/Gore.ts`                        |
-| Efeitos sonoros e música | `game/audio/AudioSystem.ts`                   |
+| O quê                        | Onde                                          |
+| ---------------------------- | --------------------------------------------- |
+| Personagens e esqueleto      | `game/characters/buildCharacter.ts`, `rig.ts` |
+| Revólveres                   | `game/weapons/buildRevolver.ts`               |
+| Poses e animações            | `game/animation/clips.ts`                     |
+| Cenários, objetos e céu      | `game/environment/`                           |
+| Outlaw: cidade, armas, mãos  | `game/outlaw/`                                |
+| Sangue e pedaços             | `game/effects/Gore.ts`                        |
+| Tiros do Outlaw, um por arma | `game/audio/gunSounds.ts`                     |
+| Efeitos sonoros e música     | `game/audio/AudioSystem.ts`                   |
 
 As animações são poses-chave escritas à mão e convertidas em `AnimationClip`, tocadas por um `AnimationMixer` comum. A direção do braço armado e o recuo são calculados por cima, em `Character.ts`.
 

@@ -4,15 +4,18 @@ import {
   type GameEvent,
   type Intent,
   type IntentType,
+  type OutlawMatchSettings,
   WEAPON_IDS,
 } from '@dead-noon/shared-types';
 import { z } from 'zod';
+import { outlawSettingsSchema } from './outlaw.ts';
 
 export const ROOMS = {
   private: 'duel',
   ranked: 'ranked',
   wanted: 'wanted',
   tournament: 'tournament',
+  outlaw: 'outlaw',
   /** Waiting line that pairs ranked players. */
   queue: 'ranked-queue',
 } as const;
@@ -76,27 +79,36 @@ export const ROOM_PASSWORD_LENGTH = 32;
 export const roomOptionsSchema = z.object({
   title: label(ROOM_TITLE_LENGTH).optional(),
   password: z.string().max(ROOM_PASSWORD_LENGTH).optional(),
+  /** What is going to be played, in an Outlaw room. */
+  outlaw: outlawSettingsSchema.optional(),
 });
 export type RoomOptions = z.input<typeof roomOptionsSchema>;
 
 /** Rooms that anyone can open and find in the list. */
 export const OPEN_ROOMS = ['private', 'wanted', 'tournament'] as const;
 export type RoomKind = (typeof OPEN_ROOMS)[number];
+/** Duel rooms plus the ones of the other game mode, which has a lobby of its own. */
+export const LISTED_ROOMS = [...OPEN_ROOMS, 'outlaw'] as const;
+export type ListedKind = (typeof LISTED_ROOMS)[number];
 
 export interface RoomListing {
   code: string;
   title: string;
-  kind: RoomKind;
+  kind: ListedKind;
   /** Needs a password. */
   locked: boolean;
   players: number;
   capacity: number;
   /** There is a free seat and entries are not closed. */
   open: boolean;
+  /** What is played there, in an Outlaw room. */
+  outlaw?: OutlawMatchSettings;
 }
 /** HTTP path of the game server with every listed room. */
 export const ROOMS_PATH = '/rooms';
 export const WRONG_PASSWORD = 4403;
+/** The code belongs to a room of the other game mode. */
+export const OTHER_MODE = 4404;
 
 /** Client asks for the server clock: { c } is its own clock, echoed back. */
 export const clockRequestSchema = z.strictObject({ c: z.number() });

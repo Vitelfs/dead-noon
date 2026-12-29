@@ -5,7 +5,7 @@ import type { ArenaConfig } from './arena.ts';
  * Hit detection happens in the shooter's frame: x right, y up, z towards the opponent, feet at y 0.
  * The opponent faces the shooter, so their right (gun) arm is on negative x.
  */
-interface Capsule {
+export interface Capsule {
   zone: HitZone;
   a: readonly [number, number, number];
   b: readonly [number, number, number];
@@ -67,7 +67,7 @@ function raySphere(o: Vec3, d: Vec3, cx: number, cy: number, cz: number, r: numb
   return t >= 0 ? t : Infinity;
 }
 
-function rayCapsule(o: Vec3, d: Vec3, c: Capsule, dz: number): number {
+export function rayCapsule(o: Vec3, d: Vec3, c: Capsule, dz: number): number {
   const [ax, ay, az] = c.a;
   const [bx, by, bz] = c.b;
   const bax = bx - ax;

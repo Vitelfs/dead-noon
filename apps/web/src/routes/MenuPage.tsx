@@ -71,36 +71,54 @@ export function MenuPage() {
             Jogar
           </MenuItem>
           {section === 'play' && (
-            <div className="mb-3 ml-9 flex flex-col items-start gap-2">
-              {searching ? (
-                <div className="flex items-center gap-4" role="status">
-                  <span className="on-scene text-xl font-semibold">Procurando adversário…</span>
-                  <Button onClick={() => game.cancelSearch()}>Cancelar</Button>
-                </div>
-              ) : (
+            <div className="mb-3 ml-9 flex flex-wrap items-start gap-x-10 gap-y-3">
+              <section className="flex flex-col items-start gap-2" aria-label="Duelo clássico">
+                <h2 className="on-scene text-xl font-bold">Duelo clássico</h2>
+                {searching ? (
+                  <div className="flex items-center gap-4" role="status">
+                    <span className="on-scene text-xl font-semibold">Procurando adversário…</span>
+                    <Button onClick={() => game.cancelSearch()}>Cancelar</Button>
+                  </div>
+                ) : (
+                  <Button
+                    onClick={() => (account ? void search() : void navigate({ to: '/conta' }))}
+                    className="flex-col items-start"
+                  >
+                    Duelo ranqueado
+                    <span className="text-base font-medium text-bone/80">
+                      {account ? `Seu ranking: ${account.rating}` : 'Precisa de uma conta'}
+                    </span>
+                  </Button>
+                )}
                 <Button
-                  onClick={() => (account ? void search() : void navigate({ to: '/conta' }))}
+                  disabled={searching}
+                  onClick={() => navigate({ to: '/salas' })}
                   className="flex-col items-start"
                 >
-                  Duelo ranqueado
+                  Salas
                   <span className="text-base font-medium text-bone/80">
-                    {account ? `Seu ranking: ${account.rating}` : 'Precisa de uma conta'}
+                    Públicas, com senha ou por código
                   </span>
                 </Button>
-              )}
-              <Button
-                disabled={searching}
-                onClick={() => navigate({ to: '/salas' })}
-                className="flex-col items-start"
-              >
-                Salas
-                <span className="text-base font-medium text-bone/80">Públicas, com senha ou por código</span>
-              </Button>
-              {error && (
-                <p role="alert" className="on-scene max-w-sm font-semibold">
-                  {error}
-                </p>
-              )}
+                {error && (
+                  <p role="alert" className="on-scene max-w-sm font-semibold">
+                    {error}
+                  </p>
+                )}
+              </section>
+              <section className="flex flex-col items-start gap-2" aria-label="Outlaw">
+                <h2 className="on-scene text-xl font-bold">Outlaw</h2>
+                <Button
+                  disabled={searching}
+                  onClick={() => navigate({ to: '/outlaw' })}
+                  className="flex-col items-start"
+                >
+                  Entrar numa cidade
+                  <span className="text-base font-medium text-bone/80">
+                    Primeira pessoa, sozinho ou em bando
+                  </span>
+                </Button>
+              </section>
             </div>
           )}
           <MenuItem aria-expanded={section === 'training'} onClick={() => toggle('training')}>

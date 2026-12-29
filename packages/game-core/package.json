@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "balance": "tsx scripts/balance.ts",
-    "precision": "tsx scripts/precision.ts"
+    "precision": "tsx scripts/precision.ts",
+    "balance:outlaw": "tsx scripts/outlaw-balance.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

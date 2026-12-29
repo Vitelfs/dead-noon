@@ -159,7 +159,13 @@ export function saguaro(b: GeometryBuilder, at: At, turn = 0, scale = 1): void {
   b.transform.identity();
 }
 
-export function rock(b: GeometryBuilder, at: At, size: number, turn = 0): void {
+export function rock(
+  b: GeometryBuilder,
+  at: At,
+  size: number,
+  turn = 0,
+  colors = ['#b9865c', '#96643f'],
+): void {
   place(b, at, turn, size);
   const g = new THREE.IcosahedronGeometry(1, 1);
   deform(g, (p) => {
@@ -167,7 +173,7 @@ export function rock(b: GeometryBuilder, at: At, size: number, turn = 0): void {
     p.multiplyScalar(1 + n);
     p.y = Math.max(-0.2, p.y * 0.68);
   });
-  b.add(g, (p) => (p.y > at[1] + size * 0.25 ? '#b9865c' : '#96643f'), { faceVary: 0.08 });
+  b.add(g, (p) => (p.y > at[1] + size * 0.25 ? colors[0]! : colors[1]!), { faceVary: 0.08 });
   b.transform.identity();
 }
 
@@ -401,4 +407,239 @@ export function grassGeometry(): THREE.BufferGeometry {
     });
   }
   return b.build();
+}
+
+function straw(b: GeometryBuilder, w: number, h: number, d: number): void {
+  b.box(w, h, d, '#c39b48', { at: [0, h / 2, 0], faceVary: 0.05 });
+  for (let i = 0; i < 26; i++) {
+    const side = i % 2 ? 1 : -1;
+    b.box(0.34, 0.025, 0.02, i % 3 ? '#dcb963' : '#a9823a', {
+      at: [
+        (((i * 37) % 20) / 20 - 0.47) * w,
+        (((i * 13) % 17) / 17) * h * 0.9 + 0.04,
+        side * (d / 2 + 0.006),
+      ],
+      rot: [0, 0, ((i * 29) % 40) - 20],
+    });
+  }
+  for (const x of [-0.28, 0.28]) b.box(0.035, h + 0.02, d + 0.02, '#6d5127', { at: [x * w, h / 2, 0] });
+}
+
+export function hay(b: GeometryBuilder, at: At, turn = 0, scale = 1): void {
+  place(b, at, turn, scale);
+  straw(b, 1.5, 0.8, 0.9);
+  b.transform.identity();
+}
+
+export function table(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  b.cylinder(0.56, 0.56, 0.055, 14, '#8a5a34', { at: [0, 0.77, 0], vary: 0.06 });
+  b.cylinder(0.06, 0.08, 0.72, 8, '#5f3d22', { at: [0, 0.38, 0] });
+  for (const r of [0, 90]) b.box(0.72, 0.07, 0.1, '#5f3d22', { at: [0, 0.05, 0], rot: [0, r + 45, 0] });
+  // A bottle, two glasses and a hand of cards
+  b.cylinder(0.028, 0.034, 0.17, 7, '#4f6b3a', { at: [0.18, 0.88, 0.1] });
+  b.cylinder(0.012, 0.016, 0.07, 6, '#4f6b3a', { at: [0.18, 1, 0.1] });
+  for (const [x, z] of [
+    [-0.2, 0.2],
+    [0.05, -0.26],
+  ] as const)
+    b.cylinder(0.028, 0.022, 0.06, 7, '#d8cfae', { at: [x, 0.83, z] });
+  for (let i = 0; i < 4; i++)
+    b.box(0.055, 0.003, 0.08, '#efe6cf', {
+      at: [-0.22 + i * 0.04, 0.8 + i * 0.002, -0.1],
+      rot: [0, i * 14, 0],
+    });
+  b.transform.identity();
+}
+
+export function chair(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  b.box(0.42, 0.045, 0.42, '#82552f', { at: [0, 0.45, 0] });
+  for (const x of [-0.18, 0.18]) {
+    b.box(0.04, 0.45, 0.04, '#66421f', { at: [x, 0.22, 0.18] });
+    b.box(0.04, 0.98, 0.04, '#66421f', { at: [x, 0.49, -0.18], rot: [-3, 0, 0] });
+  }
+  for (const y of [0.66, 0.8, 0.92]) b.box(0.36, 0.07, 0.02, '#82552f', { at: [0, y, -0.195] });
+  b.transform.identity();
+}
+
+export function bed(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  b.box(1.16, 0.2, 2, '#6b4526', { at: [0, 0.3, 0] });
+  b.box(1.08, 0.18, 1.92, '#ddd0ae', { at: [0, 0.46, 0] });
+  b.box(1.14, 0.12, 1.25, '#8c3b2c', { at: [0, 0.53, 0.33], faceVary: 0.06 });
+  b.box(0.72, 0.12, 0.36, '#eee5cd', { at: [0, 0.59, -0.7] });
+  for (const [z, h] of [
+    [-1, 1.1],
+    [1, 0.72],
+  ] as const) {
+    b.box(1.18, h * 0.5, 0.05, '#7d5230', { at: [0, h * 0.7, z] });
+    for (const x of [-0.56, 0.56]) b.cylinder(0.035, 0.04, h, 6, '#5a3819', { at: [x, h / 2, z] });
+  }
+  b.transform.identity();
+}
+
+export function desk(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  b.box(1.8, 0.05, 0.85, '#7f5230', { at: [0, 0.8, 0] });
+  for (const x of [-0.62, 0.62]) {
+    b.box(0.5, 0.74, 0.74, '#6a4325', { at: [x, 0.39, 0] });
+    for (const y of [0.18, 0.4, 0.62]) {
+      b.box(0.42, 0.18, 0.02, '#875a34', { at: [x, y, 0.38] });
+      b.box(0.08, 0.02, 0.02, '#c9a24f', { at: [x, y, 0.4] });
+    }
+  }
+  b.box(0.3, 0.004, 0.22, '#e9dfc3', { at: [0.1, 0.828, 0.05], rot: [0, 12, 0] });
+  b.box(0.2, 0.05, 0.28, '#6d2a20', { at: [-0.5, 0.85, -0.1], rot: [0, -8, 0] });
+  b.transform.identity();
+}
+
+export function shelf(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  b.box(2, 2.1, 0.04, '#5a3a20', { at: [0, 1.05, -0.2] });
+  for (const x of [-0.98, 0.98]) b.box(0.05, 2.1, 0.44, '#6d4727', { at: [x, 1.05, 0] });
+  const goods = ['#4f6b3a', '#8c3b2c', '#d8c79a', '#6b4a7a', '#38607a', '#b98a3c'];
+  for (const [n, y] of [0.06, 0.6, 1.14, 1.68].entries()) {
+    b.box(1.94, 0.04, 0.42, '#7c5230', { at: [0, y, 0] });
+    for (let i = 0; i < 9; i++) {
+      const color = goods[(i * 5 + n * 3) % goods.length]!;
+      const x = -0.84 + i * 0.21;
+      if ((i + n) % 3) {
+        b.cylinder(0.045, 0.05, 0.22, 7, color, { at: [x, y + 0.13, 0.04] });
+        b.cylinder(0.018, 0.02, 0.08, 6, color, { at: [x, y + 0.27, 0.04] });
+      } else b.box(0.15, 0.2, 0.2, color, { at: [x, y + 0.12, 0.02], vary: 0.1 });
+    }
+  }
+  b.box(2.06, 0.06, 0.48, '#6d4727', { at: [0, 2.1, 0] });
+  b.transform.identity();
+}
+
+export function piano(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  b.box(1.6, 1.24, 0.42, '#4c2c18', { at: [0, 0.64, -0.13] });
+  b.box(1.66, 0.05, 0.5, '#5f3a20', { at: [0, 1.28, -0.12] });
+  b.box(1.56, 0.12, 0.3, '#4c2c18', { at: [0, 0.68, 0.2] });
+  b.box(1.4, 0.02, 0.16, '#efe7d2', { at: [0, 0.75, 0.24] });
+  for (let i = 0; i < 24; i++)
+    if (![2, 6].includes(i % 7)) b.box(0.026, 0.02, 0.09, '#17110d', { at: [-0.67 + i * 0.058, 0.768, 0.2] });
+  for (const x of [-0.72, 0.72]) b.box(0.08, 0.64, 0.08, '#3d2312', { at: [x, 0.32, 0.29] });
+  b.box(0.7, 0.3, 0.02, '#7a5132', { at: [0, 1.02, 0.09] });
+  b.transform.identity();
+}
+
+export function safe(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  b.box(1, 1.28, 0.82, '#3f4448', { at: [0, 0.7, 0] });
+  b.box(0.84, 1.08, 0.03, '#525a5f', { at: [0, 0.72, 0.42] });
+  b.add(new THREE.TorusGeometry(0.11, 0.016, 5, 14), '#c9a24f', { at: [0.12, 0.76, 0.46] });
+  for (const r of [0, 60, 120])
+    b.box(0.24, 0.02, 0.02, '#c9a24f', { at: [0.12, 0.76, 0.46], rot: [0, 0, r] });
+  b.cylinder(0.05, 0.05, 0.05, 10, '#c9a24f', { at: [-0.18, 0.76, 0.44], rot: [90, 0, 0] });
+  for (const x of [-0.4, 0.4])
+    for (const z of [-0.3, 0.3]) b.box(0.12, 0.08, 0.12, '#2a2d30', { at: [x, 0.04, z] });
+  b.transform.identity();
+}
+
+export function stove(b: GeometryBuilder, at: At, turn = 0, ceiling = 2.2): void {
+  place(b, at, turn);
+  b.cylinder(0.27, 0.31, 0.7, 10, '#33302e', { at: [0, 0.5, 0] });
+  b.cylinder(0.33, 0.33, 0.05, 10, '#45403c', { at: [0, 0.87, 0] });
+  b.cylinder(0.08, 0.08, ceiling, 8, '#3a3633', { at: [0, 0.9 + ceiling / 2, -0.08] });
+  b.box(0.22, 0.2, 0.03, '#4c4641', { at: [0, 0.48, 0.29] });
+  b.box(0.16, 0.03, 0.02, '#ff9a3d', { at: [0, 0.42, 0.31] });
+  for (let i = 0; i < 4; i++)
+    b.box(0.05, 0.18, 0.05, '#2a2725', { at: [i % 2 ? 0.2 : -0.2, 0.08, i < 2 ? 0.2 : -0.2] });
+  b.transform.identity();
+}
+
+export function pew(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  b.box(2.5, 0.05, 0.4, '#7f5531', { at: [0, 0.45, 0.04] });
+  b.box(2.5, 0.42, 0.04, '#74502e', { at: [0, 0.69, -0.2], rot: [-5, 0, 0] });
+  for (const x of [-1.22, 1.22]) {
+    b.box(0.06, 0.62, 0.46, '#5d3c20', { at: [x, 0.31, 0] });
+    b.box(0.06, 0.9, 0.08, '#5d3c20', { at: [x, 0.45, -0.2] });
+  }
+  b.transform.identity();
+}
+
+export function well(b: GeometryBuilder, at: At): void {
+  place(b, at, 0);
+  for (let row = 0; row < 5; row++) {
+    for (let i = 0; i < 14; i++) {
+      const a = ((i + (row % 2) / 2) / 14) * 360;
+      const r = (a * Math.PI) / 180;
+      b.box(0.4, 0.19, 0.22, row % 2 ? '#9a8a74' : '#87775f', {
+        at: [Math.sin(r) * 0.82, 0.1 + row * 0.195, Math.cos(r) * 0.82],
+        rot: [0, a, 0],
+        vary: 0.14,
+      });
+    }
+  }
+  b.cylinder(0.72, 0.72, 0.02, 14, '#1d2a2c', { at: [0, 0.4, 0] });
+  for (const x of [-0.8, 0.8]) b.box(0.12, 2.2, 0.12, '#6d4727', { at: [x, 1.1, 0] });
+  b.cylinder(0.06, 0.06, 1.6, 7, '#8a6038', { at: [0, 1.62, 0], rot: [0, 0, 90] });
+  b.box(0.02, 0.6, 0.02, '#c9ab77', { at: [0.1, 1.3, 0] });
+  b.cylinder(0.14, 0.11, 0.22, 9, '#7b5735', { at: [0.1, 0.95, 0] });
+  for (const s of [-1, 1])
+    b.box(2.1, 0.05, 0.85, '#6b4a33', { at: [0, 2.4, s * 0.34], rot: [s * 36, 0, 0], vary: 0.1 });
+  b.transform.identity();
+}
+
+export function outhouse(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  for (let i = 0; i < 6; i++) {
+    const k = -0.58 + i * 0.232;
+    for (const s of [-1, 1]) {
+      b.box(0.225, 2.2, 0.05, '#80603f', { at: [k, 1.1, s * 0.67], vary: 0.14 });
+      b.box(0.05, 2.2, 0.225, '#80603f', { at: [s * 0.67, 1.1, k], vary: 0.14 });
+    }
+  }
+  b.box(1.2, 0.06, 0.02, '#4e3520', { at: [0, 1.7, 0.71] });
+  b.box(1.2, 0.06, 0.02, '#4e3520', { at: [0, 0.4, 0.71] });
+  b.add(new THREE.TorusGeometry(0.09, 0.03, 4, 10, Math.PI * 1.2), '#241811', { at: [0, 1.95, 0.7] });
+  b.box(1.6, 0.07, 1.6, '#5d4330', { at: [0, 2.35, 0], rot: [8, 0, 0] });
+  b.transform.identity();
+}
+
+export function coffin(b: GeometryBuilder, at: At, turn = 0): void {
+  place(b, at, turn);
+  const shape = (w: number, y0: number, y1: number, color: string) =>
+    b.add(
+      loft(
+        [
+          { y: -1, rx: w * 0.62, rz: (y1 - y0) / 2, square: 8 },
+          { y: -0.45, rx: w, rz: (y1 - y0) / 2, square: 8 },
+          { y: 1, rx: w * 0.5, rz: (y1 - y0) / 2, square: 8 },
+        ],
+        8,
+      ),
+      color,
+      { at: [0, (y0 + y1) / 2, 0], rot: [90, 0, 0] },
+    );
+  shape(0.4, 0.06, 0.42, '#7a5230');
+  shape(0.43, 0.42, 0.5, '#5f3e22');
+  b.box(0.05, 0.015, 0.6, '#c9a24f', { at: [0, 0.51, -0.35] });
+  b.box(0.26, 0.015, 0.05, '#c9a24f', { at: [0, 0.51, -0.45] });
+  b.transform.identity();
+}
+
+/** The desert around Dustfall. */
+export function landscape(b: GeometryBuilder): void {
+  const buttes: [number, number, number, number][] = [
+    [-40, -205, 34, 46],
+    [36, -230, 26, 60],
+    [92, -190, 40, 34],
+    [-120, -170, 44, 38],
+    [44, 210, 34, 50],
+    [-30, 235, 27, 62],
+    [-96, 190, 42, 36],
+    [120, 165, 44, 40],
+    [-190, -40, 48, 52],
+    [-205, 60, 40, 40],
+    [200, -70, 44, 36],
+    [215, 50, 50, 30],
+    [170, 0, 20, 24],
+  ];
+  buttes.forEach(([x, z, r, h], i) => mesa(b, [x, -2, z], r, h, i + 1));
 }

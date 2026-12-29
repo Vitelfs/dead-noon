@@ -138,6 +138,8 @@ export function freeze(mesh: THREE.SkinnedMesh): { geometry: THREE.BufferGeometr
 export class Gore extends THREE.Group {
   /** When off there is no blood or dismemberment, only a gun that falls. */
   enabled = true;
+  /** Height of whatever is under a point. The street of the duel is flat; a town has storeys. */
+  floor: (x: number, y: number, z: number) => number = () => 0;
   #stains: THREE.InstancedMesh;
   #spots: { size: number; target: number; growth: number; at: THREE.Vector3; turn: number }[] = [];
   #cursor = 0;
@@ -211,8 +213,10 @@ export class Gore extends THREE.Group {
       w.x += random(0.9);
       w.y += random(0.9);
       w.z += random(0.9);
-      const time = (w.y + Math.sqrt(Math.max(0, w.y * w.y + 2 * GRAVITY * at.y))) / GRAVITY;
+      const drop = at.y - this.floor(at.x, at.y, at.z);
+      const time = (w.y + Math.sqrt(Math.max(0, w.y * w.y + 2 * GRAVITY * drop))) / GRAVITY;
       const landing = new THREE.Vector3(at.x + w.x * time, 0, at.z + w.z * time);
+      landing.y = this.floor(landing.x, at.y, landing.z);
       this.#pending.push({ at: landing, delay: time, size: 0.03 + Math.random() ** 2 * 0.13, growth: 0 });
     }
   }
@@ -288,7 +292,7 @@ export class Gore extends THREE.Group {
   #place(i: number): void {
     const s = this.#spots[i]!;
     // A hair apart in height, so overlapping stains do not flicker.
-    v.set(s.at.x, 0.022 + (i % 60) * 0.00012, s.at.z);
+    v.set(s.at.x, s.at.y + 0.022 + (i % 60) * 0.00012, s.at.z);
     m.compose(v, q.setFromAxisAngle(UP, s.turn), w.set(s.size, 1, s.size * (0.75 + (i % 5) * 0.1)));
     this.#stains.setMatrixAt(i, m);
     this.#stains.instanceMatrix.needsUpdate = true;
@@ -345,10 +349,12 @@ export class Gore extends THREE.Group {
       object.quaternion.premultiply(q.setFromAxisAngle(v.copy(spin).divideScalar(speed), speed * dt));
     if (d.bleeds > 0 && this.enabled && (d.bleeds -= dt * (0.5 + Math.random())) <= 0) {
       this.spray(object.position, UP, 0.12);
-      d.bleeds = object.position.y > 0.3 ? 0.12 : 0;
+      d.bleeds = velocity.lengthSq() > 1 ? 0.12 : 0;
     }
-    if (object.position.y > d.radius) return;
-    object.position.y = d.radius;
+    const { x, y, z } = object.position;
+    const ground = this.floor(x, y + 0.3, z) + d.radius;
+    if (y > ground) return;
+    object.position.y = ground;
     if (velocity.y < -0.6) {
       d.onLand?.();
       d.onLand = null;

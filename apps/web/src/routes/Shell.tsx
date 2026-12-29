@@ -4,13 +4,16 @@ import { SettingsDialog } from '../components/SettingsDialog.tsx';
 import type { GameClient } from '../game/core/GameClient.ts';
 import { GameContext } from '../game/useGame.ts';
 import { useMatch } from '../stores/match.ts';
+import { useOutlaw } from '../stores/outlaw.ts';
 
 /** Keeps one canvas alive behind every route, so navigating never rebuilds the scene. */
 export function Shell() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState<GameClient | null>(null);
   const [failed, setFailed] = useState(false);
-  const inMatch = useMatch((s) => s.match !== null);
+  const inDuel = useMatch((s) => s.match !== null);
+  const inTown = useOutlaw((s) => s.ui !== null);
+  const inMatch = inDuel || inTown;
   const navigate = useNavigate();
 
   useEffect(() => {

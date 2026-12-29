@@ -12,7 +12,14 @@ function at(b: GeometryBuilder, x: number, z: number, turn: number, tilt = 0): v
 }
 
 /** Headstone or wooden cross at the end of a mound of earth. */
-function grave(b: GeometryBuilder, x: number, z: number, turn: number, kind: number, tilt: number): void {
+export function grave(
+  b: GeometryBuilder,
+  x: number,
+  z: number,
+  turn: number,
+  kind: number,
+  tilt: number,
+): void {
   at(b, x, z, turn, tilt);
   const stone = STONES[kind % STONES.length]!;
   if (kind % 3 === 0) {
@@ -37,7 +44,7 @@ function grave(b: GeometryBuilder, x: number, z: number, turn: number, kind: num
   b.transform.identity();
 }
 
-function deadTree(b: GeometryBuilder, x: number, z: number, seed: number, size: number): void {
+export function deadTree(b: GeometryBuilder, x: number, z: number, seed: number, size: number): void {
   const rnd = sequence(seed);
   const branch = (
     from: THREE.Vector3,

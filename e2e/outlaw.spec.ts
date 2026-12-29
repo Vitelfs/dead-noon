@@ -1,0 +1,151 @@
+import { type Browser, expect, type Page, test } from '@playwright/test';
+
+// Every page renders a 3D scene, so none may outlive its test.
+test.afterEach(async ({ browser }) => {
+  await Promise.all(browser.contexts().map((context) => context.close()));
+});
+
+async function open(browser: Browser, name: string, path = '/'): Promise<Page> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.on('pageerror', (error) => {
+    throw error;
+  });
+  await page.addInitScript(
+    (playerName) =>
+      localStorage.getItem('dead-noon') ??
+      localStorage.setItem(
+        'dead-noon',
+        // Settings saved before this mode existed: the new ones must be filled in.
+        JSON.stringify({
+          version: 0,
+          state: {
+            profile: { name: playerName, character: 'cowboy', weapon: 'classic', difficulty: 'novice' },
+            settings: { rawInput: false, quality: 'low', music: 0, effects: 0, ambience: 0 },
+          },
+        }),
+      ),
+    name,
+  );
+  await page.goto(path);
+  return page;
+}
+
+const hud = (page: Page, phase: string) => page.locator(`[data-testid=outlaw-hud][data-phase=${phase}]`);
+
+test('two outlaws meet in the same town, use their guns and leave', async ({ browser }) => {
+  const ana = await open(browser, 'Ana');
+  await ana.getByRole('button', { name: 'Jogar' }).click();
+  await ana.getByRole('button', { name: /Entrar numa cidade/ }).click();
+  await ana.getByLabel('Nome da sala').fill('Sem lei');
+  await ana.getByRole('button', { name: 'Criar sala' }).click();
+  const code = (await ana.getByTestId('room-code').textContent())!;
+
+  // The link of the other mode leads to the right place.
+  const bento = await open(browser, 'Bento', `/duelo/${code}`);
+  await expect(bento).toHaveURL(new RegExp(`/outlaw/${code}$`));
+  await expect(bento.getByTestId('outlaw-lobby').getByText('Ana', { exact: true })).toBeVisible();
+
+  await bento.getByRole('button', { name: 'Estou pronto' }).click();
+  await ana.getByRole('button', { name: 'Estou pronto' }).click();
+  await expect(hud(ana, 'COUNTDOWN')).toBeAttached();
+  await expect(hud(ana, 'PLAYING')).toBeAttached();
+  await expect(hud(bento, 'PLAYING')).toBeAttached();
+  await expect(ana.getByTestId('health')).toHaveText('100');
+  await expect(ana.getByTestId('ammo')).toHaveText('6 / 12');
+  await expect(ana.getByTestId('bandages')).toHaveText('Sem bandagens');
+
+  // The first click takes the mouse; the next ones shoot.
+  await ana.mouse.click(500, 300);
+  await expect.poll(() => ana.evaluate(() => document.pointerLockElement !== null)).toBe(true);
+  await expect(ana.getByTestId('ammo')).toHaveText('6 / 12');
+  await ana.mouse.click(500, 300, { delay: 40 });
+  await expect(ana.getByTestId('ammo')).toHaveText('5 / 12');
+  await ana.keyboard.press('KeyR');
+  await expect(ana.getByTestId('ammo')).toHaveText('6 / 11');
+
+  // The only gun stays in hand.
+  await ana.keyboard.press('KeyX');
+  await expect(ana.getByText('É a sua única arma')).toBeVisible();
+
+  await ana.keyboard.down('Tab');
+  await expect(ana.getByTestId('scoreboard')).toContainText('Bento');
+  await ana.keyboard.up('Tab');
+  await expect(ana.getByTestId('scoreboard')).toBeHidden();
+
+  // Reloading the page returns to the same body.
+  bento.on('dialog', (dialog) => void dialog.accept());
+  await bento.reload();
+  await expect(hud(bento, 'PLAYING')).toBeAttached();
+
+  await ana.evaluate(() => document.exitPointerLock());
+  await expect(ana.getByTestId('outlaw-settings')).toBeVisible();
+  await ana.getByRole('button', { name: 'Sair da cidade' }).click();
+  await expect(ana.getByRole('button', { name: 'Treinamento' })).toBeVisible();
+  // Alone in the town, the one who stayed wins.
+  await expect(bento.getByTestId('outlaw-results')).toBeVisible();
+});
+
+test('towns and duels have separate lists', async ({ browser }) => {
+  const ana = await open(browser, 'Ana', '/outlaw');
+  await ana.getByLabel('Nome da sala').fill('Só no Outlaw');
+  await ana.getByRole('button', { name: 'Criar sala' }).click();
+  await expect(ana.getByTestId('room-code')).toBeVisible();
+  const bento = await open(browser, 'Bento', '/outlaw');
+  await expect(bento.getByTestId('rooms')).toContainText('Só no Outlaw');
+  await bento.goto('/salas');
+  await expect(bento.getByRole('heading', { name: 'Salas' })).toBeVisible();
+  await bento.waitForTimeout(3000);
+  await expect(bento.getByText('Só no Outlaw')).toBeHidden();
+});
+
+test('the host chooses map, mode and limits, and the gangs play with dynamite', async ({ browser }) => {
+  const ana = await open(browser, 'Ana', '/outlaw');
+  await ana.getByRole('button', { name: 'Team Deathmatch' }).click();
+  await ana.getByRole('button', { name: 'Red Mesa' }).click();
+  await ana.getByRole('button', { name: 'Criar sala' }).click();
+  await expect(ana.getByTestId('rules')).toContainText('Red Mesa');
+  await expect(ana.getByTestId('rules')).toContainText('Melhor de 3 rounds');
+  const code = (await ana.getByTestId('room-code').textContent())!;
+  const bento = await open(browser, 'Bento', `/outlaw/${code}`);
+  await expect(bento.getByTestId('rules')).toContainText('Quem decide é Ana');
+  await expect(bento.getByRole('button', { name: 'Mudar partida' })).toBeHidden();
+
+  // The host changes their mind, and everyone sees it.
+  await ana.getByRole('button', { name: 'Mudar partida' }).click();
+  await ana.getByRole('button', { name: 'Boot Hill' }).click();
+  await ana.getByRole('slider', { name: 'Eliminações por round' }).press('Home');
+  await ana.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(bento.getByTestId('rules')).toContainText('Boot Hill');
+  await expect(bento.getByTestId('rules')).toContainText('Até 5 eliminações');
+
+  // Both in one gang: there is nobody to fight.
+  await bento.getByRole('button', { name: 'Ir para o Bando Vermelho' }).click();
+  await expect(ana.getByText('Falta alguém no outro bando.')).toBeVisible();
+  await bento.getByRole('button', { name: 'Ir para o Bando Azul' }).click();
+
+  await bento.getByRole('button', { name: 'Estou pronto' }).click();
+  await ana.getByRole('button', { name: 'Estou pronto' }).click();
+  await expect.poll(() => ana.evaluate(() => document.fullscreenElement !== null)).toBe(true);
+  await expect(hud(ana, 'PLAYING')).toBeAttached();
+  await expect(ana.getByText('Você é do')).toBeHidden();
+  await expect(ana.getByTestId('team-1')).toHaveText('0');
+
+  await ana.mouse.click(500, 300);
+  await expect.poll(() => ana.evaluate(() => document.pointerLockElement !== null)).toBe(true);
+  await expect(ana.getByTestId('dynamite').locator('i')).toHaveCount(3);
+  await ana.keyboard.press('KeyG', { delay: 60 });
+  await expect(ana.getByTestId('dynamite').locator('i')).toHaveCount(2);
+
+  // Aiming leaves only the dot.
+  await ana.mouse.down({ button: 'right' });
+  await expect(ana.getByTestId('aim-dot')).toHaveCSS('opacity', '1');
+  await expect(ana.getByTestId('outlaw-crosshair')).toHaveCSS('opacity', '0');
+  await ana.mouse.up({ button: 'right' });
+
+  // The chosen mark is kept.
+  await ana.evaluate(() => document.exitPointerLock());
+  await ana.getByRole('button', { name: 'Círculo' }).click();
+  const saved = await ana.evaluate(() => localStorage.getItem('dead-noon')!);
+  expect(JSON.parse(saved).state.settings.outlaw.crosshair.shape).toBe('circle');
+});

@@ -38,6 +38,8 @@ export class GameView {
   onFrame: (dt: number) => void = () => {};
   /** Runs once the camera of the frame is final, for elements that follow the 3D scene. */
   onCamera: () => void = () => {};
+  /** Another mode with a scene of its own draws the frames while this is set. */
+  takeOver: { frame(dt: number): void; resize(width: number, height: number): void } | null = null;
   /** Slows the presentation down (never the match clock). */
   timeScale = 1;
 
@@ -107,6 +109,11 @@ export class GameView {
     this.#fit();
   }
 
+  /** Size of the shadow map for the chosen quality; 0 means none. */
+  get shadows(): number {
+    return this.#shadows;
+  }
+
   #fit(): void {
     const { clientWidth: w, clientHeight: h } = this.canvas.parentElement!;
     if (!w || !h) return;
@@ -114,6 +121,7 @@ export class GameView {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.effects.setViewport(h * this.renderer.getPixelRatio());
+    this.takeOver?.resize(w, h);
   }
 
   character(slot: Slot): Character | null {
@@ -167,6 +175,7 @@ export class GameView {
     // Long gaps (hidden tab, breakpoint) must not be simulated in one go.
     const dt = Math.min(0.1, Math.max(0, (time - this.#last) / 1000));
     this.#last = time;
+    if (this.takeOver) return this.takeOver.frame(dt);
     this.onFrame(dt);
     const scaled = dt * this.timeScale;
     this.#place.update(dt);

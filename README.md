@@ -4,6 +4,8 @@ Duelo multiplayer de faroeste no navegador. Dois pistoleiros, frente a frente: e
 
 Os tiros arrancam braços, estouram cabeças e derrubam a arma de quem é atingido no braço que atira. O sangue e o desmembramento podem ser desligados em Configurações.
 
+O jogo tem dois modos: o **Duelo clássico** e o **Outlaw**, um FPS para até 8 pessoas, sozinhas ou em dois bandos, com quatro mapas abertos.
+
 ## Rodar
 
 Requer Node 22 ou mais novo, pnpm 12 e um PostgreSQL.
@@ -42,6 +44,32 @@ Para jogar na rede local, abra `http://IP-DO-PC:5173` no outro computador e libe
 
 Teclas, sensibilidade, qualidade gráfica, tremor de câmera, sangue e volumes ficam em Configurações.
 
+## Outlaw
+
+Em primeira pessoa, de 2 a 8 jogadores. Entre em **Jogar → Entrar numa cidade**.
+
+- **Modos:** Deathmatch (todos contra todos) e Team Deathmatch (dois bandos, sem fogo amigo).
+- **Mapas:** Dustfall, Boot Hill, Silver Gulch e Red Mesa.
+- **Partida:** de 1 a 9 rounds, de 5 a 60 eliminações e de 2 a 20 minutos por round. Quem cria a sala escolhe, e pode mudar enquanto todos estão nela.
+
+| Ação               | Padrão    | Ação           | Padrão          |
+| ------------------ | --------- | -------------- | --------------- |
+| Andar              | W A S D   | Recarregar     | R               |
+| Correr             | Shift     | Usar bandagem  | F               |
+| Pular, escalar     | Espaço    | Trocar de arma | 1, 2 ou roda    |
+| Agachar            | Ctrl ou C | Largar arma    | X               |
+| Rolar              | Q         | Placar         | Tab             |
+| Pegar, abrir porta | E         | Atirar / mirar | Botões do mouse |
+| Jogar dinamite     | G         |                |                 |
+
+- Cada um começa o round com 3 dinamites. Morrer não devolve as que já foram usadas, e a explosão também fere quem jogou.
+- Mirar com o botão direito aproxima a visão e deixa só um ponto no centro. Formato, cor, tamanho e contorno da mira ficam em Configurações.
+- Todos nascem com um revólver, 6 balas no tambor e 12 na reserva. Armas especiais, munição e bandagens ficam pela cidade e são poucas.
+- Cabem uma arma longa e uma curta. Largar ou morrer com uma arma especial a deixa no chão por 35 s.
+- A vida não volta sozinha: cada bandagem cura 25 em 3 s, e atirar, correr, rolar ou levar um tiro interrompe.
+- A partida abre em tela cheia. Nela, Chrome e Edge entregam Ctrl+W e outros atalhos ao jogo, o que exige HTTPS ou localhost. Firefox e Safari não permitem isso: neles o jogo só consegue pedir confirmação antes de fechar, e quem agacha andando deve preferir C.
+- Partidas de Outlaw ainda não contam para estatísticas, reputação ou ranking.
+
 ## Personagens
 
 Doze pistoleiros, homens e mulheres, todos com as mesmas regras e hitboxes: Vaqueiro, Vaqueira, Xerife, Batedora, Fora da lei, Soldadera, Andarilho, Viúva, Apostador, Ferreiro, Caçador e Coveiro.
@@ -71,18 +99,19 @@ A reputação é ganha em duelos entre duas contas e só libera itens visuais: c
 
 ## Comandos
 
-| Comando           | O que faz                                                      |
-| ----------------- | -------------------------------------------------------------- |
-| `pnpm db:migrate` | Aplica as migrações no banco do `.env`                         |
-| `pnpm dev`        | Cliente, servidor e API com recarga automática                 |
-| `pnpm test`       | Regras, apresentação, servidor e API (usa o banco local)       |
-| `pnpm test:e2e`   | Fluxo completo com navegadores reais; rode `pnpm test` antes   |
-| `pnpm balance`    | Simula milhares de duelos e mostra o equilíbrio entre as armas |
-| `pnpm precision`  | Mede quantos tiros vão para onde a mira aponta                 |
-| `pnpm typecheck`  | TypeScript em todos os pacotes                                 |
-| `pnpm lint`       | ESLint                                                         |
-| `pnpm build`      | Build de produção                                              |
-| `pnpm start`      | Sobe o build completo em http://localhost:2567                 |
+| Comando               | O que faz                                                       |
+| --------------------- | --------------------------------------------------------------- |
+| `pnpm db:migrate`     | Aplica as migrações no banco do `.env`                          |
+| `pnpm dev`            | Cliente, servidor e API com recarga automática                  |
+| `pnpm test`           | Regras, apresentação, servidor e API (usa o banco local)        |
+| `pnpm test:e2e`       | Fluxo completo com navegadores reais; rode `pnpm test` antes    |
+| `pnpm balance`        | Simula milhares de duelos e mostra o equilíbrio entre as armas  |
+| `pnpm balance:outlaw` | Partidas de Outlaw entre bots: escassez, mortes e uso das armas |
+| `pnpm precision`      | Mede quantos tiros vão para onde a mira aponta                  |
+| `pnpm typecheck`      | TypeScript em todos os pacotes                                  |
+| `pnpm lint`           | ESLint                                                          |
+| `pnpm build`          | Build de produção                                               |
+| `pnpm start`          | Sobe o build completo em http://localhost:2567                  |
 
 `PW_CHANNEL=msedge pnpm test:e2e` usa o Edge. `SIMULATED_LATENCY_MS=80` no servidor atrasa tudo o que ele envia, para sentir o jogo em uma conexão ruim.
 
@@ -102,7 +131,7 @@ Sem Docker: aplique as migrações com `DATABASE_URL` definido, rode `pnpm build
 
 ```
 apps/web            Cliente: React para a interface, Three.js para o jogo
-apps/game-server    Servidor autoritativo (Colyseus): duelos, fila, Procurado e torneio
+apps/game-server    Servidor autoritativo (Colyseus): duelos, fila, Procurado, torneio e Outlaw
 apps/api            Contas, estatísticas, histórico e ranking (NestJS, Prisma, PostgreSQL)
 packages/game-core  Regras puras: combate, estados, hitboxes, armas, bot
 packages/protocol   Mensagens validadas e estado sincronizado
@@ -115,5 +144,6 @@ As decisões de rede, combate e renderização estão em [docs/architecture.md](
 ## Situação
 
 - Prontas: fases 1 a 6 (fundação, combate, multiplayer, experiência visual, contas e progressão).
+- Outlaw: prontos Deathmatch e Team Deathmatch em quatro mapas. Último em pé, corrida armada e ouro ainda não existem.
 - Fora por enquanto: 2v2. O motor, as câmeras e as arenas supõem exatamente dois duelistas; o modo pede um projeto próprio.
 - Fora por enquanto: recuperação de senha. As contas não têm e-mail, então uma senha esquecida não pode ser redefinida pelo jogo.

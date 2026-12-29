@@ -6,12 +6,15 @@ import {
   type RoomKind,
   type RoomListing,
 } from '@dead-noon/protocol';
+import { defaultSettings } from '@dead-noon/game-core';
 import { Button, cn } from '@dead-noon/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
 import { roomsQuery } from '../api.ts';
-import { MODE_NAMES } from '../components/labels.ts';
+import { Choice } from '../components/Choice.tsx';
+import { MODE_NAMES, OUTLAW_MAPS, OUTLAW_MODE_NAMES } from '../components/labels.ts';
+import { MatchSettingsForm } from '../components/MatchSettingsForm.tsx';
 import { Padlock } from '../components/Padlock.tsx';
 import { Sheet } from '../components/Sheet.tsx';
 import { useGame } from '../game/useGame.ts';
@@ -24,38 +27,11 @@ const HINTS: Record<RoomKind, string> = {
 const FIELD =
   'mt-1 block w-full border-b-2 border-bone/50 bg-ink/60 px-2 py-1 text-xl font-medium outline-none focus:border-brass';
 
-function Choice<T extends string>({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div role="group" aria-label={label} className="flex">
-      {options.map(([id, text]) => (
-        <button
-          key={id}
-          type="button"
-          aria-pressed={id === value}
-          onClick={() => onChange(id)}
-          className="flex-1 border border-bone/30 bg-ink/50 px-2 py-1.5 text-lg font-semibold text-bone/80 outline-none not-first:border-l-0 hover:text-bone focus-visible:text-brass aria-pressed:bg-brass aria-pressed:text-ink"
-        >
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-function CreateRoom() {
+function CreateRoom({ outlaw }: { outlaw: boolean }) {
   const game = useGame();
   const navigate = useNavigate();
   const [kind, setKind] = useState<RoomKind>('private');
+  const [match, setMatch] = useState(() => defaultSettings());
   const [access, setAccess] = useState<'public' | 'locked'>('public');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -65,15 +41,17 @@ function CreateRoom() {
     const data = new FormData(e.currentTarget);
     setBusy(true);
     setError('');
+    const room = {
+      title: String(data.get('title')),
+      ...(outlaw && { outlaw: match }),
+      ...(access === 'locked' && { password: String(data.get('password')) }),
+    };
     try {
-      const code = await game.createRoom(kind, {
-        title: String(data.get('title')),
-        ...(access === 'locked' && { password: String(data.get('password')) }),
-      });
-      await navigate({ to: '/duelo/$code', params: { code } });
+      const code = await (outlaw ? game.createTown(room) : game.createRoom(kind, room));
+      await navigate({ to: outlaw ? '/outlaw/$code' : '/duelo/$code', params: { code } });
     } catch (failure) {
       console.error(failure);
-      setError('O servidor de duelos não respondeu. Confira se ele está ligado e tente de novo.');
+      setError('O servidor do jogo não respondeu. Confira se ele está ligado e tente de novo.');
       setBusy(false);
     }
   };
@@ -82,13 +60,19 @@ function CreateRoom() {
     <form onSubmit={create} className="space-y-4">
       <h2 className="font-display text-3xl">Nova sala</h2>
       <div>
-        <Choice
-          label="Modo"
-          value={kind}
-          options={OPEN_ROOMS.map((k) => [k, MODE_NAMES[k]])}
-          onChange={setKind}
-        />
-        <p className="mt-1.5 text-lg text-bone/85">{HINTS[kind]}</p>
+        {!outlaw && (
+          <Choice
+            label="Modo"
+            value={kind}
+            options={OPEN_ROOMS.map((k) => [k, MODE_NAMES[k]])}
+            onChange={setKind}
+          />
+        )}
+        {outlaw ? (
+          <MatchSettingsForm value={match} onChange={setMatch} />
+        ) : (
+          <p className="mt-1.5 text-lg text-bone/85">{HINTS[kind]}</p>
+        )}
       </div>
       <label className="block text-lg font-semibold">
         Nome da sala
@@ -148,7 +132,13 @@ function RoomRow({ room, onEnter }: { room: RoomListing; onEnter: () => void }) 
             <span className="truncate">{room.title}</span>
             {room.locked && <Padlock label="Privada, pede senha" />}
           </span>
-          <span className="block text-lg text-bone/80">{MODE_NAMES[room.kind]}</span>
+          <span className="block text-lg text-bone/80">
+            {room.kind !== 'outlaw'
+              ? MODE_NAMES[room.kind]
+              : room.outlaw
+                ? `${OUTLAW_MODE_NAMES[room.outlaw.mode].name}, ${OUTLAW_MAPS[room.outlaw.map].name}`
+                : 'Outlaw'}
+          </span>
         </span>
         <span className="text-lg font-semibold tabular-nums">
           {room.players}/{room.capacity}
@@ -161,18 +151,21 @@ function RoomRow({ room, onEnter }: { room: RoomListing; onEnter: () => void }) 
   );
 }
 
-export function RoomsPage() {
+/** Rooms of one of the two games. Each has its own list, because their rules have nothing in common. */
+export function RoomsPage({ outlaw = false }: { outlaw?: boolean }) {
   const navigate = useNavigate();
-  const { data: rooms, isError } = useQuery(roomsQuery);
+  const { data, isError } = useQuery(roomsQuery);
+  const rooms = data?.filter((r) => (r.kind === 'outlaw') === outlaw);
   const [code, setCode] = useState('');
-  const enter = (room: string) => void navigate({ to: '/duelo/$code', params: { code: room } });
+  const enter = (room: string) =>
+    void navigate({ to: outlaw ? '/outlaw/$code' : '/duelo/$code', params: { code: room } });
 
   return (
-    <Sheet title="Salas">
+    <Sheet title={outlaw ? 'Outlaw' : 'Salas'}>
       <div className="grid gap-x-14 gap-y-10 md:grid-cols-[minmax(0,1fr)_20rem]">
         <section aria-label="Salas abertas" className="min-w-0">
           {isError ? (
-            <p className="text-xl">O servidor de duelos não respondeu. Tentando de novo…</p>
+            <p className="text-xl">O servidor do jogo não respondeu. Tentando de novo…</p>
           ) : !rooms ? (
             <p className="text-xl">Procurando salas…</p>
           ) : rooms.length === 0 ? (
@@ -212,7 +205,7 @@ export function RoomsPage() {
             </Button>
           </form>
         </section>
-        <CreateRoom />
+        <CreateRoom outlaw={outlaw} />
       </div>
     </Sheet>
   );

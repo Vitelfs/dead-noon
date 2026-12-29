@@ -119,3 +119,39 @@ button {
     animation-duration: 0.01ms;
   }
 }
+
+/* Crosshair of the first-person mode, drawn as the player chose it. */
+.reticle i,
+.reticle b {
+  position: absolute;
+}
+.reticle i {
+  background: var(--color);
+}
+.reticle b {
+  translate: -50% -50%;
+  border-style: solid;
+  border-color: var(--color);
+  border-radius: 50%;
+}
+.reticle[data-outline='true'] i {
+  box-shadow: 0 0 0 1px rgb(12 9 7 / 0.8);
+}
+.reticle[data-outline='true'] b {
+  box-shadow:
+    0 0 0 1px rgb(12 9 7 / 0.7),
+    inset 0 0 0 1px rgb(12 9 7 / 0.7);
+}
+.focus {
+  background: radial-gradient(ellipse at center, transparent 34%, rgb(10 7 5 / 0.62) 100%);
+}
+
+.hitmarker[data-killed='true'] i {
+  background: var(--color-ember);
+}
+.stamina[data-winded='true'] > div {
+  background: var(--color-ember);
+}
+.hurt {
+  background: radial-gradient(ellipse at center, transparent 45%, rgb(140 26 12 / 0.75) 100%);
+}

@@ -78,6 +78,35 @@ O personagem é uma malha por parte removível, todas no mesmo esqueleto. Ao sol
 - O sol fica perpendicular à rua para iluminar os dois duelistas igualmente.
 - Um teste confere se o corpo visível fica dentro das hitboxes em cada pose de combate.
 
+## Outlaw
+
+As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `world.ts` (colisão e raios), `engine.ts` (partida), `loot.ts`, `guns.ts`, `rules.ts` e `modes.ts`. Têm motor, sala e estado próprios; do duelo reaproveitam personagens, sons, objetos de cenário e o controle de acesso às salas.
+
+**Física sem Rapier.** O Rapier foi avaliado e descartado. A previsão repete dezenas de comandos a cada resposta do servidor e precisa do mesmo resultado nos dois lados; a cidade é feita de caixas alinhadas aos eixos, rampas e degraus. Um controlador próprio resolve isso em TypeScript puro, sem WASM e sem quebrar a regra de `game-core` não ter dependências. Vale reconsiderar se surgirem objetos dinâmicos ou destrutíveis, que hoje não existem.
+
+**Uma planta, dois usos.** Cada mapa (`dustfall.ts`, `boothill.ts`, `silvergulch.ts`, `redmesa.ts`) é descrito uma vez, e `maps.ts` os reúne. Da planta saem os colisores do servidor e a malha do cliente, então não há parede visível que não exista, nem o contrário.
+
+**Rede.**
+
+- A simulação roda a 60 Hz, separada da taxa de quadros. O cliente envia botões e direção do olhar, nunca posição, dano ou acerto.
+- O cliente prevê o próprio jogador com o mesmo `stepActor`. Cada resposta traz o último comando aplicado; ele adota esse estado e repete os que faltam. Os outros aparecem interpolados 100 ms no passado.
+- O servidor aplica um comando por tick, com reserva de até 16 para conexões irregulares. Enviar mais rápido não acelera ninguém.
+- O tiro é julgado onde os alvos estavam na tela de quem atirou, com limite de `ping + 140 ms` e teto de 250 ms.
+- Vida, munição e bandagens vão só para o dono. Os outros não as recebem.
+- O assento fica reservado se a página for recarregada, e o corpo continua na cidade.
+
+**Modos e rounds.** `modes.ts` diz se há bandos, quem é inimigo de quem e os valores iniciais. Os limites da partida são validados no servidor, e só quem criou a sala os muda, com a sala parada; a mudança desfaz os "prontos". Um round acaba por eliminações ou tempo, e a partida, quando alguém tem a maioria.
+
+**Dinamite.** O servidor simula a trajetória, os quiques e o pavio. O dano cai com a distância e some atrás de paredes. O cliente prevê só o gesto e interpola o resto.
+
+**Desmembramento.** O servidor informa no evento da morte quais partes se soltaram; o cliente mostra. Com o sangue desligado, nada se solta.
+
+**Tela cheia.** O navegador só a permite dentro de um gesto, por isso ela é pedida no clique em "Estou pronto" e ao capturar o mouse. `navigator.keyboard.lock` segura Ctrl+W e semelhantes, mas só existe em navegadores Chromium. Esc fica de fora, para ninguém ficar preso.
+
+**Itens.** Quantidades e intervalos valem para 8 jogadores e diminuem com menos gente, com mínimos. Cada item tem um id, e o servidor o remove antes de entregar: dois pedidos no mesmo tick não o duplicam. `pnpm balance:outlaw` mede o resultado com bots simples, que atiram pior e procuram menos que pessoas. Serve para achar exageros, não para fechar valores.
+
+**Desenho.** A cidade é agrupada em poucas malhas por material. O corpo em terceira pessoa e as mãos em primeira são objetos separados. Mira, dano e placa de item se movem direto no DOM. Sair da cidade libera a cena.
+
 ## Versões
 
 TypeScript está em 6.0 porque o `typescript-eslint` ainda não aceita o 7. Prisma está fixo em 7.10.1, igual no cliente, no adaptador e na CLI. A API roda sempre empacotada pelo esbuild, inclusive em desenvolvimento: com `tsx`, o Nest é carregado duas vezes e a injeção de dependências falha.

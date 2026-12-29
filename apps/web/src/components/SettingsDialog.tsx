@@ -2,10 +2,12 @@ import { Button, cn, Dialog, Slider, Switch } from '@dead-noon/ui';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useGame } from '../game/useGame.ts';
 import { useMatch } from '../stores/match.ts';
+import { useOutlaw } from '../stores/outlaw.ts';
 import { type BindableAction, type Quality, usePreferences } from '../stores/settings.ts';
 import { keyName } from './labels.ts';
+import { OutlawSettingsForm } from './OutlawSettingsForm.tsx';
 
-function Row({ label, value, children }: { label: string; value?: string; children: ReactNode }) {
+export function Row({ label, value, children }: { label: string; value?: string; children: ReactNode }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(8rem,auto)_2rem] items-center gap-x-3 py-1 sm:grid-cols-[10rem_1fr_2.5rem]">
       <span>{label}</span>
@@ -15,7 +17,7 @@ function Row({ label, value, children }: { label: string; value?: string; childr
   );
 }
 
-function Heading({ children }: { children: ReactNode }) {
+export function Heading({ children }: { children: ReactNode }) {
   return <h3 className="mt-4 mb-1 border-b border-bone/20 pb-1 text-xl font-bold">{children}</h3>;
 }
 
@@ -36,6 +38,10 @@ export function SettingsDialog({ onQuit }: { onQuit: (() => void) | null }) {
   const open = useMatch((s) => s.settingsOpen);
   const online = useMatch((s) => s.match?.kind === 'online');
   const { settings, setSettings } = usePreferences();
+  const town = useOutlaw((s) => s.ui !== null);
+  const [tab, setTab] = useState<'duel' | 'outlaw' | null>(null);
+  // Opens on the settings of what is being played.
+  const shown = tab ?? (town ? 'outlaw' : 'duel');
   const [binding, setBinding] = useState<BindableAction | null>(null);
 
   useEffect(() => {
@@ -80,11 +86,36 @@ export function SettingsDialog({ onQuit }: { onQuit: (() => void) | null }) {
   return (
     <Dialog
       open={open}
-      onOpenChange={(v) => game.openSettings(v)}
+      onOpenChange={(v) => {
+        if (!v) setTab(null);
+        game.openSettings(v);
+      }}
       title="Configurações"
-      {...(online ? { description: 'O duelo online continua enquanto esta janela está aberta.' } : {})}
+      {...(online || town
+        ? {
+            description: `${town ? 'A partida' : 'O duelo online'} continua enquanto esta janela está aberta.`,
+          }
+        : {})}
     >
-      <div className="gap-x-12 landscape:grid landscape:grid-cols-2">
+      <div className="flex gap-1" role="group" aria-label="Modo de jogo">
+        {(
+          [
+            ['duel', 'Geral e duelo'],
+            ['outlaw', 'Outlaw'],
+          ] as const
+        ).map(([id, label]) => (
+          <Button
+            key={id}
+            aria-pressed={shown === id}
+            className={cn('px-3 py-1', shown === id && 'border-brass bg-brass/25')}
+            onClick={() => setTab(id)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {shown === 'outlaw' && <OutlawSettingsForm />}
+      <div className={cn('gap-x-12 landscape:grid landscape:grid-cols-2', shown !== 'duel' && 'hidden!')}>
         <div>
           <Heading>Mira e controles</Heading>
           <Row label="Sensibilidade" value={settings.sensitivity.toFixed(2)}>
@@ -156,7 +187,7 @@ export function SettingsDialog({ onQuit }: { onQuit: (() => void) | null }) {
               onQuit();
             }}
           >
-            Abandonar duelo
+            {town ? 'Sair da cidade' : 'Abandonar duelo'}
           </Button>
         ) : (
           <span />

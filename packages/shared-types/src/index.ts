@@ -1,3 +1,5 @@
+export * from './outlaw.ts';
+
 export const CHARACTER_IDS = [
   'cowboy',
   'cowgirl',

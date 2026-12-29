@@ -51,7 +51,7 @@ export class Dustfall extends Arena {
     this.#addDoors(doors);
 
     const far = new GeometryBuilder();
-    this.#landscape(far);
+    props.landscape(far);
     this.addPainted(far, false);
 
     this.#addWindmill();
@@ -116,25 +116,6 @@ export class Dustfall extends Arena {
     ] as const) {
       props.saguaro(b, [x, 0, z], x * 20, 1.1);
     }
-  }
-
-  #landscape(b: GeometryBuilder): void {
-    const buttes: [number, number, number, number][] = [
-      [-40, -205, 34, 46],
-      [36, -230, 26, 60],
-      [92, -190, 40, 34],
-      [-120, -170, 44, 38],
-      [44, 210, 34, 50],
-      [-30, 235, 27, 62],
-      [-96, 190, 42, 36],
-      [120, 165, 44, 40],
-      [-190, -40, 48, 52],
-      [-205, 60, 40, 40],
-      [200, -70, 44, 36],
-      [215, 50, 50, 30],
-      [170, 0, 20, 24],
-    ];
-    buttes.forEach(([x, z, r, h], i) => props.mesa(b, [x, -2, z], r, h, i + 1));
   }
 
   #addDoors(specs: DoorSpec[]): void {

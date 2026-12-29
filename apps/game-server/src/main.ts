@@ -9,6 +9,7 @@ import { apiUrl } from './accounts.ts';
 import { TournamentRoom, WantedRoom } from './CrowdRoom.ts';
 import { DuelRoom } from './DuelRoom.ts';
 import { listRooms } from './listing.ts';
+import { OutlawRoom } from './OutlawRoom.ts';
 import { QueueRoom, RankedRoom } from './ranked.ts';
 
 const port = Number(process.env.PORT ?? 2567);
@@ -55,6 +56,7 @@ server.define(ROOMS.ranked, RankedRoom);
 server.define(ROOMS.queue, QueueRoom);
 server.define(ROOMS.wanted, WantedRoom);
 server.define(ROOMS.tournament, TournamentRoom);
+server.define(ROOMS.outlaw, OutlawRoom);
 
 // Development aid: adds delay to every connection, e.g. SIMULATED_LATENCY_MS=80.
 const latency = Number(process.env.SIMULATED_LATENCY_MS ?? 0);

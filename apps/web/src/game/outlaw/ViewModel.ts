@@ -1,0 +1,461 @@
+import { type Actor, GUNS, heldGun, lookDirection, OUTLAW_RULES, type World } from '@dead-noon/game-core';
+import type { CharacterId, Cosmetics, GunId } from '@dead-noon/shared-types';
+import * as THREE from 'three';
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { ArenaPalette } from '../environment/Arena.ts';
+import { type CharacterPart, characterTemplate, OUTLINE } from '../characters/buildCharacter.ts';
+import type { BoneName } from '../characters/rig.ts';
+import type { OutlawSettings } from '../../stores/settings.ts';
+import { dynamiteModel, FUSE, Gun } from './guns.ts';
+import { closeHands, gripHand, reach, supportHand } from './limbs.ts';
+
+const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+const bump = (k: number) => Math.sin(Math.min(1, Math.max(0, k)) * Math.PI);
+const smooth = (k: number) => {
+  const c = Math.min(1, Math.max(0, k));
+  return c * c * (3 - 2 * c);
+};
+const STILL = 0.0001;
+
+/**
+ * Hands and gun of the player, in a scene of their own that is drawn over the town. The space is
+ * that of the eyes: +X right, +Y up and -Z ahead. It shares nothing with the body others see.
+ */
+export class ViewModel {
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(52, 1, 0.01, 5);
+  readonly sun = new THREE.DirectionalLight('#ffdcae', 3.2);
+  readonly fill = new THREE.HemisphereLight('#d3e0e2', '#b58a62', 2);
+  /** Lit by the shot for an instant. */
+  readonly flash = new THREE.PointLight('#ffb35c', 0, 3, 1.5);
+  #arms: THREE.Object3D;
+  #skeleton: THREE.Skeleton;
+  #bones = new Map<BoneName, THREE.Bone>();
+  #gun: Gun;
+  #mount = new THREE.Group();
+  #roll: THREE.Mesh;
+  #shell: THREE.Mesh;
+  #stick = dynamiteModel();
+  #time = 0;
+  #stride = 0;
+  #sway = new THREE.Vector2();
+  #lastYaw = 0;
+  #lastPitch = 0;
+  #kick = 0;
+  #kickSpeed = 0;
+  #run = 0;
+  #aim = 0;
+  #near = 0;
+  #roll01 = 0;
+  #fall = 0;
+  #sinceShot = 9;
+  #grab = 0;
+  #shade = 1;
+  #finish: string;
+
+  constructor(
+    look: { character: CharacterId; cosmetics: Cosmetics },
+    gun: GunId,
+    private readonly palette: ArenaPalette,
+  ) {
+    this.sun.color.set(palette.sun.color);
+    this.fill.color.set(palette.fill.sky);
+    this.fill.groundColor.set(palette.fill.ground);
+    this.#finish = look.cosmetics.gun;
+    this.#arms = clone(characterTemplate({ ...look.cosmetics, character: look.character }));
+    const skeletons = new Set<THREE.Skeleton>();
+    let own: THREE.Skeleton | null = null;
+    this.#arms.traverse((o) => {
+      if ((o as THREE.Bone).isBone) this.#bones.set(o.name as BoneName, o as THREE.Bone);
+      if (!(o instanceof THREE.SkinnedMesh)) return;
+      skeletons.add(o.skeleton);
+      own ??= o.skeleton;
+      o.castShadow = o.receiveShadow = false;
+      if (o.name !== OUTLINE)
+        o.visible = (['gunArm', 'offArm'] as CharacterPart[]).includes(o.name as CharacterPart);
+    });
+    this.#skeleton = own!;
+    this.#arms.traverse((o) => {
+      if (o instanceof THREE.SkinnedMesh) o.skeleton = this.#skeleton;
+    });
+    for (const s of skeletons) if (s !== this.#skeleton) s.dispose();
+    // Shoulders below and behind the eyes; the character faces +Z and the view looks to -Z.
+    this.#arms.rotation.y = Math.PI;
+    this.#arms.position.set(0, -1.62, 0.1);
+    this.#gun = new Gun(gun, gun === 'revolver' ? this.#finish : 'default');
+    this.#mount.add(this.#gun);
+    this.#gun.cock();
+    const cloth = new THREE.MeshStandardMaterial({ color: '#ece3cc', roughness: 0.95 });
+    this.#roll = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.055, 14), cloth);
+    this.#shell = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.007, 0.007, 0.04, 8),
+      new THREE.MeshStandardMaterial({ color: '#d3a94f', metalness: 0.6, roughness: 0.35 }),
+    );
+    this.#roll.visible = this.#shell.visible = this.#stick.visible = false;
+    this.sun.position.set(0.4, 1, 0.5);
+    this.scene.add(
+      this.#arms,
+      this.#mount,
+      this.#stick,
+      this.#roll,
+      this.#shell,
+      this.sun,
+      this.fill,
+      this.flash,
+    );
+  }
+
+  #bone = (name: BoneName) => this.#bones.get(name)!;
+
+  fire(): void {
+    this.#sinceShot = 0;
+    this.#gun.fire();
+    this.#kickSpeed += 13;
+    this.flash.intensity = 5;
+  }
+
+  /** End of the fuse of the stick in the hand, as it is seen in the main camera. */
+  fuse(target: THREE.Camera, out: THREE.Vector3): THREE.Vector3 | null {
+    if (!this.#stick.visible) return null;
+    return this.#seen(target, this.#stick.localToWorld(out.copy(FUSE)));
+  }
+
+  /** One of the hands leaves the gun for a moment to take something. */
+  grab(): void {
+    this.#grab = 0.001;
+  }
+
+  land(speed: number): void {
+    this.#fall = Math.min(1, speed / 9);
+  }
+
+  resize(aspect: number): void {
+    this.camera.aspect = aspect;
+    // Narrow windows would hide the gun.
+    this.camera.fov = aspect < 1.3 ? 64 : 52;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Muzzle as seen on screen, in the space of the main camera. */
+  muzzle(target: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
+    return this.#seen(target, this.#gun.muzzle.getWorldPosition(out));
+  }
+
+  #seen(target: THREE.Camera, out: THREE.Vector3): THREE.Vector3 {
+    // The two cameras have different lenses, so the point is moved to where it is seen.
+    const main = target as THREE.PerspectiveCamera;
+    const k = Math.tan((main.fov * Math.PI) / 360) / Math.tan((this.camera.fov * Math.PI) / 360);
+    out.x *= k;
+    out.y *= k;
+    return out.applyMatrix4(target.matrixWorld);
+  }
+
+  update(
+    dt: number,
+    a: Actor,
+    { world, motion, light }: { world: World; motion: Pick<OutlawSettings, 'weaponMotion'>; light: number },
+  ): void {
+    this.#time += dt;
+    this.#sinceShot += dt;
+    const config = heldGun(a);
+    if (this.#gun.gun !== config.id) {
+      this.#gun.removeFromParent();
+      this.#gun = new Gun(config.id, config.id === 'revolver' ? this.#finish : 'default');
+      this.#mount.add(this.#gun);
+      this.#gun.cock();
+    }
+    const gun = this.#gun;
+    const amount = motion.weaponMotion;
+
+    // Rooms are darker than the street.
+    this.#shade += (light - this.#shade) * ease(5, dt);
+    this.sun.intensity = this.palette.sun.intensity * 0.88 * Math.max(0, this.#shade * 1.6 - 0.6);
+    this.fill.intensity = 0.9 + 1.2 * this.#shade;
+    this.flash.intensity *= Math.exp(-28 * dt);
+
+    // Motion
+    const pace = Math.hypot(a.vx, a.vz);
+    if (a.grounded) this.#stride += pace * 1.55 * dt;
+    this.#run += (a.running - this.#run) * ease(9, dt);
+    this.#aim += (a.aim - this.#aim) * ease(30, dt);
+    this.#fall *= Math.exp(-7 * dt);
+    let turn = a.yaw - this.#lastYaw;
+    if (Math.abs(turn) > Math.PI) turn -= Math.sign(turn) * Math.PI * 2;
+    const nod = a.pitch - this.#lastPitch;
+    this.#lastYaw = a.yaw;
+    this.#lastPitch = a.pitch;
+    const rate = dt > STILL ? 1 / dt : 0;
+    this.#sway.x += (THREE.MathUtils.clamp(turn * rate * 0.012, -0.05, 0.05) - this.#sway.x) * ease(10, dt);
+    this.#sway.y += (THREE.MathUtils.clamp(nod * rate * 0.012, -0.05, 0.05) - this.#sway.y) * ease(10, dt);
+    this.#kickSpeed += (-260 * this.#kick - 21 * this.#kickSpeed) * dt;
+    this.#kick += this.#kickSpeed * dt;
+
+    // Close to a wall the gun is pulled back instead of going through it.
+    const [dx, dy, dz] = lookDirection(a.yaw, a.pitch);
+    const room = world.raycast([a.x, a.y + a.eye, a.z], [dx, dy, dz], 2).distance;
+    const length = gun.muzzle.position.z + 0.32;
+    this.#near += (THREE.MathUtils.clamp((length + 0.15 - room) / 0.55, 0, 1) - this.#near) * ease(12, dt);
+
+    const rolled = a.roll > 0 || a.vault > 0 || a.climbing ? 1 : 0;
+    this.#roll01 += (rolled - this.#roll01) * ease(14, dt);
+
+    const aim = this.#aim * (1 - this.#near);
+    const hip = 1 - aim;
+    const heavy = config.recoil / 0.05;
+    const long = gun.long;
+    const run = this.#run;
+    const bob = Math.min(1, pace / 4.3) * amount * (1 - aim * 0.85);
+    const s = Math.sin(this.#stride);
+    // The hand draws an eight: once from side to side for every two steps.
+    const c = Math.cos(this.#stride * 2);
+    const breath = Math.sin(this.#time * 1.5) * amount * (0.35 + 0.65 * hip);
+
+    const place = this.#mount.position.set(
+      // Aiming brings the gun closer to the middle but always under it, so nothing covers the target.
+      THREE.MathUtils.lerp(long ? 0.15 : 0.17, long ? 0.075 : 0.085, aim),
+      THREE.MathUtils.lerp(long ? -0.19 : -0.2, -gun.sight - (long ? 0.085 : 0.075), aim),
+      THREE.MathUtils.lerp(long ? -0.36 : -0.55, long ? -0.33 : -0.52, aim),
+    );
+    const angle = this.#mount.rotation.set(0, Math.PI, 0, 'YXZ');
+    angle.y += hip * 0.035 + aim * 0.05;
+    angle.x -= aim * 0.03;
+    place.x += s * 0.009 * bob - this.#sway.x * 0.55 * amount;
+    place.y += (c - 1) * 0.0065 * bob + breath * 0.0018 - this.#fall * 0.07 * amount;
+    place.y -= this.#sway.y * 0.35 * amount;
+    angle.y += this.#sway.x * 0.9 * amount * (1 - aim * 0.7);
+    angle.x += this.#sway.y * 0.6 * amount * (1 - aim * 0.7) + breath * 0.002;
+    angle.x += c * 0.006 * bob;
+    angle.z += s * 0.016 * bob + this.#sway.x * 0.8 * amount;
+
+    // Running: across the chest for long guns, muzzle down for handguns.
+    const beat = run * amount;
+    // The arm pumps: ahead and up, then back and down, with the wrist a little behind it.
+    const late = Math.sin(this.#stride - 0.5);
+    if (long) {
+      place.x += run * 0.02 + beat * s * 0.036;
+      place.y += run * 0.03 + beat * (c * 0.018 - 0.01);
+      place.z += beat * s * 0.018;
+      angle.y += run * 0.62 + beat * late * 0.07;
+      angle.x += run * 0.12 + beat * c * 0.035;
+      angle.z += run * 0.16 + beat * late * 0.1;
+    } else {
+      place.x += run * -0.015 + beat * s * 0.022;
+      place.y += run * -0.055 + beat * (s * 0.032 + c * 0.012);
+      place.z -= beat * s * 0.075;
+      angle.y += run * 0.16 + beat * late * 0.08;
+      angle.x += run * 0.5 - beat * late * 0.22;
+      angle.z += beat * late * 0.09;
+    }
+
+    // Close to a wall, or with the hands on something else.
+    place.z += this.#near * 0.16;
+    place.y -= this.#near * 0.06 + this.#roll01 * 0.4;
+    angle.x += (long ? -0.75 : -0.65) * this.#near + this.#roll01 * 0.9;
+
+    // Recoil, on top of the climb of the view that the simulation already has.
+    place.z += this.#kick * 0.075 * Math.min(2, heavy);
+    place.y += this.#kick * 0.012 * heavy;
+    angle.x -= this.#kick * 0.16 * Math.min(2, heavy);
+
+    // Bringing the gun up
+    const equip = smooth(a.equip / config.equipTime);
+    place.y -= equip * 0.32;
+    angle.x += equip * 0.8;
+
+    this.#handle(a, gun, dt);
+    this.#hands(a, gun, dt, amount);
+    gun.update(dt);
+  }
+
+  #supportAt = new THREE.Vector3();
+  #free = 0;
+
+  /** What each kind of gun does between shots and while it is loaded. */
+  #handle(a: Actor, gun: Gun, dt: number): void {
+    const config = GUNS[gun.gun];
+    const place = this.#mount.position;
+    const angle = this.#mount.rotation;
+    let open = 0;
+    let lever = 0;
+    const at = this.#supportAt.copy(gun.support);
+    this.#shell.visible = false;
+    let free = 0;
+
+    const cycle = this.#sinceShot / config.cooldown;
+    if (config.animation === 'lever' && cycle > 0.22 && cycle < 0.85) {
+      lever = bump((cycle - 0.22) / 0.63);
+      place.y -= lever * 0.03;
+      angle.z -= lever * 0.12;
+      angle.x += lever * 0.06;
+    }
+    if (config.animation === 'handgun' && cycle > 0.35 && cycle < 0.8)
+      angle.x -= bump((cycle - 0.35) / 0.45) * 0.08;
+    if (this.#sinceShot > config.cooldown * 0.6 && this.#sinceShot - dt <= config.cooldown * 0.6) gun.cock();
+
+    if (a.reload > 0) {
+      const total = config.reloadTime;
+      // Each round, or the whole load, is one trip of the hand from the belt to the gun.
+      const k = 1 - Math.min(1, a.reload / total);
+      const tilt = config.reloadsAll ? smooth(Math.min(k, 1 - k) * 6) : 1;
+      this.#tilt += (tilt - this.#tilt) * ease(12, dt);
+      const trip = config.reloadsAll
+        ? smooth(1 - Math.abs(k - 0.5) * 2.4)
+        : smooth(1 - Math.abs(k - 0.5) * 2);
+      const belt = new THREE.Vector3(0.1, -0.24, 0.02);
+      const breech = {
+        handgun: new THREE.Vector3(0.05, 0.05, 0.09),
+        lever: new THREE.Vector3(0.05, 0.04, 0.12),
+        break: new THREE.Vector3(0.03, 0.12, 0.07),
+        muzzle: new THREE.Vector3(0.02, 0.1, 0.5),
+      }[config.animation];
+      at.copy(belt).lerp(breech, trip);
+      free = 1;
+      if (config.animation === 'break') open = tilt;
+      if (config.animation === 'handgun') open = this.#tilt;
+      this.#shell.visible = k > 0.15 && k < 0.6;
+    } else this.#tilt += (0 - this.#tilt) * ease(10, dt);
+
+    const t = this.#tilt;
+    if (t > 0.01) {
+      const [px, py, pz, rx, ry, rz] = {
+        handgun: [-0.04, 0.03, 0.06, -0.55, -0.35, -0.55],
+        lever: [-0.05, 0.02, 0.02, -0.12, -0.35, -0.75],
+        break: [-0.04, 0.0, 0.02, 0.18, 0.2, -0.25],
+        muzzle: [-0.06, -0.06, 0.02, -0.85, -0.15, 0],
+      }[config.animation] as [number, number, number, number, number, number];
+      place.x += px * t;
+      place.y += py * t;
+      place.z += pz * t;
+      angle.x += rx * t;
+      angle.y += ry * t;
+      angle.z += rz * t;
+    }
+    gun.pose(lever, open);
+
+    if (this.#grab > 0) {
+      this.#grab += dt / 0.4;
+      if (this.#grab >= 1) this.#grab = 0;
+      at.lerp(new THREE.Vector3(0.2, -0.12, 0.55), bump(this.#grab));
+      free = Math.max(free, this.#grab > 0 ? 1 : 0);
+    }
+    this.#free += (free - this.#free) * ease(16, dt);
+  }
+
+  #tilt = 0;
+  #heal = 0;
+
+  #hands(a: Actor, gun: Gun, dt: number, motion: number): void {
+    this.#heal += ((a.heal > 0 ? 1 : 0) - this.#heal) * ease(10, dt);
+    const heal = this.#heal;
+    if (heal > 0.01) {
+      // The gun goes down while one hand wraps the other forearm.
+      this.#mount.position.x += heal * 0.02;
+      this.#mount.position.y -= heal * 0.2;
+      this.#mount.rotation.x += heal * 0.9;
+    }
+    const toss = a.toss > 0 ? 1 - a.toss / OUTLAW_RULES.dynamite.time : 0;
+    const throwing = Math.sin(toss * Math.PI);
+    this.#mount.position.y -= Math.min(1, throwing * 1.6) * 0.09;
+    this.#mount.rotation.z -= throwing * 0.2;
+    this.scene.updateMatrixWorld(true);
+    closeHands(this.#bone, 62, gun.long ? 38 + this.#free * 18 : 58);
+    const grip = gripHand(gun, this.#bone);
+    if (heal > 0.01) {
+      const wrist = new THREE.Vector3(0.13, -0.15, -0.4);
+      grip.wrist.lerp(wrist, heal);
+      grip.hand.slerp(WRAPPED, heal);
+    }
+    reach(this.#bone, 'R', grip.wrist, grip.hand, RIGHT_ELBOW, true);
+    const support = supportHand(gun, this.#supportAt, gun.long);
+    if (gun.long && this.#free > 0.01) {
+      // A hand that carries something has its back to the player.
+      const loading = supportHand(gun, this.#supportAt, false);
+      support.wrist.lerp(loading.wrist, this.#free);
+      support.hand.slerp(loading.hand, this.#free);
+    }
+    // Handguns are fired with one hand from the hip; the other joins to aim or to load.
+    const joined = gun.long ? 1 : Math.max(this.#aim, this.#free);
+    if (joined < 1) support.wrist.lerp(AWAY, (1 - joined) ** 1.5);
+    if (joined < 1 && this.#run > 0.05) {
+      // The other arm shows up at the end of every swing.
+      const swing = -Math.sin(this.#stride) * motion;
+      const wrist = new THREE.Vector3(-0.27, -0.36 + swing * 0.12, -0.24 - swing * 0.16);
+      support.wrist.lerp(wrist, this.#run * (1 - joined));
+      support.hand.slerp(RUNNING, this.#run * (1 - joined));
+    }
+    if (this.#push > 0) {
+      // A palm against whatever is in front.
+      this.#push = Math.max(0, this.#push - dt / 0.42);
+      const k = bump(this.#push);
+      support.wrist.lerp(new THREE.Vector3(-0.1, -0.17, -0.5), k);
+      support.hand.slerp(PALM, k);
+    }
+    this.#stick.visible = false;
+    if (toss > 0) this.#toss(toss, support);
+    if (heal > 0.01) {
+      const turn = this.#time * 7.5;
+      const wrist = new THREE.Vector3(-0.02 + Math.cos(turn) * 0.04, -0.12 + Math.sin(turn) * 0.045, -0.36);
+      support.wrist.lerp(wrist, heal);
+      support.hand.slerp(WINDING, heal);
+    }
+    reach(this.#bone, 'L', support.wrist, support.hand, LEFT_ELBOW, true);
+    const palm = this.#bone('handL').localToWorld(new THREE.Vector3(-0.045, -0.085, 0));
+    this.#roll.visible = heal > 0.5;
+    this.#stick.position.copy(palm);
+    this.#bone('handL').getWorldQuaternion(this.#stick.quaternion).multiply(ACROSS);
+    this.#roll.position.copy(palm);
+    this.#roll.rotation.set(0.6, 0, this.#time * 7.5);
+    if (this.#shell.visible) {
+      this.#shell.position.copy(palm);
+      this.#shell.rotation.x = Math.PI / 2;
+    }
+  }
+
+  #push = 0;
+  /** The free hand pushes a door. */
+  push(): void {
+    this.#push = 1;
+  }
+
+  /** The left hand comes up with a lit stick, goes back over the shoulder and throws it. */
+  #toss(k: number, hand: { wrist: THREE.Vector3; hand: THREE.Quaternion }): void {
+    const { release, time } = OUTLAW_RULES.dynamite;
+    const gone = release / time;
+    const keys: [number, THREE.Vector3][] = [
+      [0, new THREE.Vector3(-0.3, -0.5, -0.25)],
+      [gone * 0.45, new THREE.Vector3(-0.17, -0.14, -0.4)],
+      [gone * 0.78, new THREE.Vector3(-0.29, 0, -0.24)],
+      [gone * 1.08, new THREE.Vector3(-0.15, -0.05, -0.47)],
+      [1, new THREE.Vector3(-0.02, -0.55, -0.4)],
+    ];
+    const i = Math.max(
+      1,
+      keys.findIndex(([t]) => k <= t),
+    );
+    const [[t0, from], [t1, to]] = [keys[i - 1]!, keys[i]!];
+    hand.wrist.lerpVectors(from, to, smooth((k - t0) / (t1 - t0)));
+    hand.hand.copy(HOLDING).slerp(THROWN, smooth((k - gone * 0.75) / (gone * 0.5)));
+    this.#stick.visible = k < gone;
+  }
+
+  dispose(): void {
+    this.#skeleton.dispose();
+    for (const mesh of [this.#roll, this.#shell]) {
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+  }
+}
+
+const RIGHT_ELBOW = new THREE.Vector3(0.6, -0.8, 0.1);
+const LEFT_ELBOW = new THREE.Vector3(-0.6, -0.8, 0.1);
+/** Out of the picture. */
+const AWAY = new THREE.Vector3(-0.3, -0.55, -0.1);
+const RUNNING = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.75, 0.25, 0.1));
+const PALM = new THREE.Quaternion().setFromEuler(new THREE.Euler(-2.7, 0, -0.25));
+const HOLDING = new THREE.Quaternion().setFromEuler(new THREE.Euler(-2.5, 0.3, -0.35));
+const THROWN = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.5, 0.2, -0.2));
+/** From the direction of the fingers to that of what the fist closes on. */
+const ACROSS = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0));
+const WINDING = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.35, -0.2, -0.95));
+const WRAPPED = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.35, 0.2, 1.05));

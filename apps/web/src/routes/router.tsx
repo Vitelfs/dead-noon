@@ -2,6 +2,7 @@ import { createRootRoute, createRoute, createRouter, Navigate } from '@tanstack/
 import { AccountPage } from './AccountPage.tsx';
 import { DuelPage, TrainingPage } from './DuelPages.tsx';
 import { MenuPage } from './MenuPage.tsx';
+import { OutlawPage } from './OutlawPage.tsx';
 import { RankingPage } from './RankingPage.tsx';
 import { RoomsPage } from './RoomsPage.tsx';
 import { Shell } from './Shell.tsx';
@@ -14,7 +15,19 @@ const menu = createRoute({ getParentRoute: () => root, path: '/', component: Men
 const training = createRoute({ getParentRoute: () => root, path: '/treino', component: TrainingPage });
 const account = createRoute({ getParentRoute: () => root, path: '/conta', component: AccountPage });
 const ranking = createRoute({ getParentRoute: () => root, path: '/ranking', component: RankingPage });
-const rooms = createRoute({ getParentRoute: () => root, path: '/salas', component: RoomsPage });
+const rooms = createRoute({ getParentRoute: () => root, path: '/salas', component: () => <RoomsPage /> });
+const towns = createRoute({
+  getParentRoute: () => root,
+  path: '/outlaw',
+  component: () => <RoomsPage outlaw />,
+});
+const townRoute = createRoute({
+  getParentRoute: () => root,
+  path: '/outlaw/$code',
+  component: function Town() {
+    return <OutlawPage code={townRoute.useParams().code.toUpperCase()} />;
+  },
+});
 export const duelRoute = createRoute({
   getParentRoute: () => root,
   path: '/duelo/$code',
@@ -24,7 +37,7 @@ export const duelRoute = createRoute({
 });
 
 export const router = createRouter({
-  routeTree: root.addChildren([menu, rooms, training, account, ranking, duelRoute]),
+  routeTree: root.addChildren([menu, rooms, training, account, ranking, duelRoute, towns, townRoute]),
 });
 
 declare module '@tanstack/react-router' {

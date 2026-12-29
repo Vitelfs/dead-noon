@@ -6,6 +6,7 @@ export * from './engine.ts';
 export * from './fighter.ts';
 export * from './finishers.ts';
 export * from './hitboxes.ts';
+export * from './outlaw/index.ts';
 export * from './rng.ts';
 export * from './rules.ts';
 export * from './stateMachine.ts';

@@ -1,6 +1,7 @@
 import { DEFAULT_COSMETICS } from '@dead-noon/game-core';
 import type { RoomKind, RoomOptions } from '@dead-noon/protocol';
 import type { Cosmetics } from '@dead-noon/shared-types';
+import { enterFullscreen, leaveFullscreen } from '../input/fullscreen.ts';
 import { joinOptions, knownAccount } from '../../api.ts';
 import type { CharacterLook } from '../characters/Character.ts';
 import { useMatch } from '../../stores/match.ts';
@@ -10,7 +11,9 @@ import { DuelController } from '../combat/DuelController.ts';
 import { InputController } from '../input/InputController.ts';
 import type { Action, DuelSession } from '../networking/DuelSession.ts';
 import { OnlineSession } from '../networking/OnlineSession.ts';
+import { OutlawSession } from '../networking/OutlawSession.ts';
 import { TrainingSession } from '../networking/TrainingSession.ts';
+import { OutlawController } from '../outlaw/OutlawController.ts';
 import { GameView } from './GameView.ts';
 import { type Portrait, Portraits } from './Portraits.ts';
 
@@ -22,11 +25,12 @@ export class GameClient {
   readonly #portraits = new Portraits();
   #duel: DuelController | null = null;
   #session: DuelSession | null = null;
+  #outlaw: OutlawController | null = null;
   #abort = new AbortController();
   #queue: AbortController | null = null;
   #unsubscribe: () => void;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement) {
     const { settings } = usePreferences.getState();
     this.#view = new GameView(canvas);
     this.#input = new InputController(canvas, settings, {
@@ -42,7 +46,8 @@ export class GameClient {
       lockChange: (pointerLocked) => {
         useMatch.setState({ pointerLocked });
         // Browsers swallow Escape while the pointer is locked; losing the lock is the only sign.
-        if (!pointerLocked && this.#input.enabled && document.hasFocus()) this.openSettings(true);
+        const playing = this.#input.enabled || this.#outlaw?.input.enabled;
+        if (!pointerLocked && playing && document.hasFocus()) this.openSettings(true);
       },
     });
     this.#view.onFrame = (dt) => this.#duel?.update(dt);
@@ -70,6 +75,7 @@ export class GameClient {
     this.#audio.configure(settings);
     this.#input.configure(settings);
     this.#duel?.configure(settings);
+    this.#outlaw?.configure(settings);
   }
 
   openSettings(open: boolean): void {
@@ -82,7 +88,7 @@ export class GameClient {
   // ---------------------------------------------------------------- scenes
 
   showMenu(customizing = false): void {
-    if (this.#duel) return;
+    if (this.#duel || this.#outlaw) return;
     const { character, weapon } = usePreferences.getState().profile;
     this.#view.setCharacter(1, null);
     this.#view.setArena('dustfall');
@@ -165,6 +171,35 @@ export class GameClient {
     this.#begin(await OnlineSession.join(code, { ...(await joinOptions()), ...(password && { password }) }));
   }
 
+  // ---------------------------------------------------------------- outlaw
+
+  get outlaw(): OutlawController | null {
+    return this.#outlaw;
+  }
+
+  async createTown(room: RoomOptions): Promise<string> {
+    const session = await OutlawSession.create({ ...(await joinOptions()), ...room });
+    this.#ride(session);
+    return session.roomCode;
+  }
+
+  async joinTown(code: string, password?: string): Promise<void> {
+    if (this.#outlaw?.session.roomCode === code) return;
+    this.#ride(await OutlawSession.join(code, { ...(await joinOptions()), ...(password && { password }) }));
+  }
+
+  #ride(session: OutlawSession): void {
+    this.leave();
+    this.#outlaw = new OutlawController(
+      session,
+      this.#view,
+      this.#audio,
+      () => this.lockPointer(),
+      this.canvas,
+      usePreferences.getState().settings,
+    );
+  }
+
   #begin(session: DuelSession): void {
     this.leave();
     this.#session = session;
@@ -187,14 +222,27 @@ export class GameClient {
     this.#session?.startCrowd?.();
   }
 
+  /** Has to be called from a gesture. In a town it also fills the screen, if the player wants that. */
   lockPointer(): void {
+    this.fillScreen();
     this.#input.lock();
+  }
+
+  fillScreen(): void {
+    if (this.#outlaw && usePreferences.getState().settings.outlaw.fullscreen) void enterFullscreen();
   }
 
   leave(): void {
     this.#duel?.dispose();
     this.#duel = null;
     this.#session = null;
+    if (!this.#outlaw) return;
+    leaveFullscreen();
+    this.#outlaw.dispose();
+    this.#outlaw = null;
+    this.#input.release();
+    // Back to a scene that has not been drawn for a while.
+    this.showMenu();
   }
 
   dispose(): void {

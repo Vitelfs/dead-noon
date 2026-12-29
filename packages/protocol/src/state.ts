@@ -39,7 +39,7 @@ const StatsSchema = schema(
   'Stats',
 );
 
-const CosmeticsSchema = schema(
+export const CosmeticsSchema = schema(
   {
     hat: t.string(),
     outfit: t.string(),

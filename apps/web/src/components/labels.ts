@@ -1,5 +1,15 @@
-import { WEAPONS, type WeaponConfig } from '@dead-noon/game-core';
-import type { ArenaId, BotDifficulty, CharacterId, GameMode } from '@dead-noon/shared-types';
+import { GUNS, WEAPONS, type WeaponConfig } from '@dead-noon/game-core';
+import type {
+  ArenaId,
+  BotDifficulty,
+  CharacterId,
+  GameMode,
+  GunId,
+  KillTool,
+  OutlawMapId,
+  OutlawModeId,
+} from '@dead-noon/shared-types';
+import type { OutlawAction } from '../stores/settings.ts';
 
 export const CHARACTER_NAMES: Record<CharacterId, string> = {
   cowboy: 'Vaqueiro',
@@ -21,6 +31,19 @@ export const ARENA_NAMES: Record<ArenaId, string> = {
   boothill: 'Boot Hill',
   silvergulch: 'Silver Gulch',
 };
+
+export const OUTLAW_MAPS: Record<OutlawMapId, { name: string; hint: string }> = {
+  dustfall: { name: 'Dustfall', hint: 'A cidade inteira: saloon, banco, igreja e telhados.' },
+  boothill: { name: 'Boot Hill', hint: 'Um cemitério à noite, com capela, casarão e cripta.' },
+  silvergulch: { name: 'Silver Gulch', hint: 'Mina de prata com galerias estreitas e um moinho alto.' },
+  redmesa: { name: 'Red Mesa', hint: 'Estação ao pôr do sol, com um trem para atravessar e escalar.' },
+};
+export const OUTLAW_MODE_NAMES: Record<OutlawModeId, { name: string; hint: string }> = {
+  ffa: { name: 'Deathmatch', hint: 'Todos contra todos.' },
+  tdm: { name: 'Team Deathmatch', hint: 'Dois bandos. Quem é do seu não se machuca.' },
+};
+export const TEAM_NAMES = ['', 'Bando Vermelho', 'Bando Azul'] as const;
+export const TEAM_TEXT = ['', 'text-[#ff7a66]', 'text-[#7ebcf5]'] as const;
 
 export const MODE_NAMES: Record<GameMode, string> = {
   private: 'Duelo',
@@ -55,5 +78,44 @@ export function weaponTraits(w: WeaponConfig): [label: string, level: number][] 
   ];
 }
 
-const KEY_NAMES: Record<string, string> = { Space: 'Espaço', Enter: 'Enter', Tab: 'Tab' };
+export const GUN_NAMES = Object.fromEntries(Object.values(GUNS).map((g) => [g.id, g.name])) as Record<
+  GunId,
+  string
+>;
+export const TOOL_NAMES: Record<KillTool, string> = { ...GUN_NAMES, dynamite: 'Dinamite' };
+export const AMMO_NAMES: Record<string, string> = {
+  revolver: 'Munição de revólver',
+  rifle: 'Munição de rifle',
+  shell: 'Cartuchos',
+};
+
+export const OUTLAW_ACTIONS: [OutlawAction, string][] = [
+  ['forward', 'Andar para a frente'],
+  ['back', 'Andar para trás'],
+  ['left', 'Andar para a esquerda'],
+  ['right', 'Andar para a direita'],
+  ['run', 'Correr'],
+  ['jump', 'Pular e escalar'],
+  ['crouch', 'Agachar'],
+  ['roll', 'Rolar'],
+  ['interact', 'Interagir'],
+  ['reload', 'Recarregar'],
+  ['heal', 'Usar bandagem'],
+  ['dynamite', 'Jogar dinamite'],
+  ['drop', 'Largar arma'],
+  ['slot1', 'Arma longa'],
+  ['slot2', 'Arma curta'],
+  ['scores', 'Ver placar'],
+];
+
+const KEY_NAMES: Record<string, string> = {
+  Space: 'Espaço',
+  Enter: 'Enter',
+  Tab: 'Tab',
+  ShiftLeft: 'Shift',
+  ShiftRight: 'Shift direito',
+  ControlLeft: 'Ctrl',
+  ControlRight: 'Ctrl direito',
+  AltLeft: 'Alt',
+};
 export const keyName = (code: string) => KEY_NAMES[code] ?? code.replace(/^(Key|Digit|Arrow)/, '');

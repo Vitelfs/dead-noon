@@ -1,3 +1,5 @@
+import type { GunId, Surface } from '@dead-noon/shared-types';
+import { renderShot, SHOTS } from './gunSounds.ts';
 import type { Settings } from '../../stores/settings.ts';
 
 type Bus = 'music' | 'effects' | 'ambience';
@@ -45,6 +47,18 @@ const CHORDS = [
 ];
 const BEAT = 60 / 92;
 
+/** How loud each one is, against the others, and how much of the street answers. */
+const REPORTS: Record<GunId, { gain: number; echo: number }> = {
+  revolver: { gain: 1.25, echo: 0.55 },
+  heavy: { gain: 1.6, echo: 0.8 },
+  derringer: { gain: 0.95, echo: 0.35 },
+  rifle: { gain: 1.45, echo: 1.05 },
+  shotgun: { gain: 1.65, echo: 0.75 },
+  blunderbuss: { gain: 1.85, echo: 0.9 },
+};
+/** Different renders of the same shot, so that a series does not sound like a machine. */
+const TAKES = 3;
+
 /** All sound is synthesised, so there are no audio files to load or license. */
 export class AudioSystem {
   #ctx: AudioContext | null = null;
@@ -58,6 +72,8 @@ export class AudioSystem {
   #bar = 0;
   #plucks = new Map<number, AudioBuffer>();
   #timer = 0;
+  /** Where the sound being made comes from. Null is inside the head of the listener. */
+  #where: { x: number; y: number; z: number; reach: number } | null = null;
 
   /** Browsers only allow sound after a gesture; call this from one. */
   unlock(): void {
@@ -132,14 +148,52 @@ export class AudioSystem {
   }
 
   #out(node: AudioNode, wet = 0, pan = 0): void {
-    const panner = this.#ctx!.createStereoPanner();
-    panner.pan.value = pan;
+    const panner = this.#where ? this.#placed(this.#where) : this.#ctx!.createStereoPanner();
+    if (panner instanceof StereoPannerNode) panner.pan.value = pan;
     node.connect(panner).connect(this.#buses.effects);
     if (wet > 0) {
       const send = this.#ctx!.createGain();
       send.gain.value = wet;
       panner.connect(send).connect(this.#reverb);
     }
+  }
+
+  #placed({ x, y, z, reach }: { x: number; y: number; z: number; reach: number }): PannerNode {
+    return new PannerNode(this.#ctx!, {
+      // Cheap panning: many shots may sound at once.
+      panningModel: 'equalpower',
+      distanceModel: 'inverse',
+      refDistance: reach,
+      rolloffFactor: 1.4,
+      positionX: x,
+      positionY: y,
+      positionZ: z,
+    });
+  }
+
+  /** Everything played by the function comes from a point of the world. */
+  from(at: { x: number; y: number; z: number }, reach: number, play: () => void): void {
+    this.#where = { x: at.x, y: at.y, z: at.z, reach };
+    play();
+    this.#where = null;
+  }
+
+  /** Ears of the player: a position and the direction of the view. */
+  listen(at: { x: number; y: number; z: number }, forward: { x: number; y: number; z: number }): void {
+    const listener = this.#ctx?.listener;
+    // Firefox lacks the parameters and keeps the older methods.
+    if (!listener) return;
+    if (!listener.positionX) {
+      listener.setPosition(at.x, at.y, at.z);
+      listener.setOrientation(forward.x, forward.y, forward.z, 0, 1, 0);
+      return;
+    }
+    listener.positionX.value = at.x;
+    listener.positionY.value = at.y;
+    listener.positionZ.value = at.z;
+    listener.forwardX.value = forward.x;
+    listener.forwardY.value = forward.y;
+    listener.forwardZ.value = forward.z;
   }
 
   #hiss(o: {
@@ -212,6 +266,257 @@ export class AudioSystem {
       pan,
     });
     this.#tone({ peak: 1.2 * k, decay: 0.17, from: heavy ? 135 : 165, to: 42, wet: 0.3, pan });
+  }
+
+  #shots = new Map<string, AudioBuffer>();
+  #take = 0;
+  #shot(id: keyof typeof SHOTS): AudioBuffer {
+    const ctx = this.#ctx!;
+    const key = `${id}${this.#take++ % TAKES}`;
+    let buffer = this.#shots.get(key);
+    if (!buffer) {
+      const data = renderShot(SHOTS[id], ctx.sampleRate, Math.random);
+      buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
+      buffer.getChannelData(0).set(data);
+      this.#shots.set(key, buffer);
+    }
+    return buffer;
+  }
+
+  /** Renders every shot ahead of time, a few milliseconds each, so that none delays a frame. */
+  prepareShots(): void {
+    const queue = (Object.keys(SHOTS) as (keyof typeof SHOTS)[]).flatMap((id) => Array(TAKES).fill(id));
+    const next = () => {
+      if (!this.#ctx || this.#shots.size >= queue.length) return;
+      this.#take = this.#shots.size % TAKES;
+      this.#shot(queue[this.#shots.size] as keyof typeof SHOTS);
+      setTimeout(next, 30);
+    };
+    next();
+  }
+
+  #playShot(id: keyof typeof SHOTS, gain: number, echo: number, distance: number): void {
+    const ctx = this.#ctx;
+    if (!ctx) return;
+    const source = ctx.createBufferSource();
+    source.buffer = this.#shot(id);
+    source.playbackRate.value = 0.97 + Math.random() * 0.06;
+    // Air takes the edge first: far shots are only a knock and its echo.
+    const air = ctx.createBiquadFilter();
+    air.type = 'lowpass';
+    air.Q.value = 0.3;
+    air.frequency.value = 700 + 19_000 * Math.exp(-distance / 24);
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    source.connect(air).connect(g);
+    this.#out(g, echo * (0.55 + distance / 55));
+    source.start(ctx.currentTime + distance / 343);
+  }
+
+  /** Report of a gun of the Outlaw mode. */
+  report(gun: GunId, distance: number): void {
+    const { gain, echo } = REPORTS[gun];
+    this.#playShot(gun, gain, echo, distance);
+  }
+
+  /** What the hands do after a shot: a hammer, a lever or a pair of locks. */
+  cycle(gun: GunId): void {
+    if (gun === 'rifle') {
+      this.#rattle(0, 1300, 0.34);
+      this.#rattle(0.08, 900, 0.3);
+      this.#rattle(0.27, 1700, 0.42);
+      this.#tone({ at: this.#in(0.3), peak: 0.05, decay: 0.16, from: 3900, type: 'triangle' });
+    } else if (gun === 'shotgun') this.click(0.04, 1500, 0.2);
+    else if (gun === 'blunderbuss') this.#rattle(0.05, 700, 0.22);
+    else if (gun === 'heavy') {
+      this.click(0, 1300, 0.34);
+      this.click(0.07, 1750, 0.3);
+    } else {
+      this.click(0, 2100, 0.24);
+      this.click(0.045, 2700, 0.2);
+    }
+  }
+
+  /** One round, or a whole load, going into its place. */
+  load(gun: GunId): void {
+    if (gun === 'shotgun') {
+      this.#tone({ peak: 0.3, decay: 0.07, from: 320, to: 190 });
+      this.#tone({ at: this.#in(0.11), peak: 0.3, decay: 0.07, from: 350, to: 200 });
+      this.#rattle(0.24, 1000, 0.5);
+    } else if (gun === 'blunderbuss') {
+      this.#hiss({ peak: 0.22, attack: 0.05, decay: 0.24, from: 1900, to: 900, q: 1.5 });
+      this.#tone({ at: this.#in(0.3), peak: 0.4, decay: 0.09, from: 210, to: 120 });
+    } else if (gun === 'rifle') {
+      this.click(0, 1500, 0.3);
+      this.#rattle(0.07, 1150, 0.26);
+    } else {
+      this.click(0, 2200, 0.35);
+      this.click(0.06, 1500, 0.3);
+    }
+  }
+
+  #in = (seconds: number) => (this.#ctx?.currentTime ?? 0) + seconds;
+  /** Two pieces of metal sliding into place. */
+  #rattle(delay: number, pitch: number, peak: number): void {
+    const at = this.#in(delay);
+    this.#hiss({ at, peak, attack: 0.006, decay: 0.05, from: pitch * 1.6, to: pitch * 0.8, q: 2.4 });
+    this.#tone({ at: at + 0.012, peak: peak * 0.4, decay: 0.04, from: pitch * 0.42, type: 'square' });
+    this.#hiss({ at: at + 0.035, peak: peak * 0.8, decay: 0.022, from: pitch * 2.4, q: 5 });
+  }
+
+  explosion(distance: number): void {
+    this.#playShot('dynamite', 2.6, 1.2, distance);
+  }
+
+  /** A match on the fuse. */
+  strikeMatch(): void {
+    this.#hiss({ peak: 0.35, attack: 0.02, decay: 0.22, from: 3200, to: 6400, q: 0.8 });
+  }
+
+  /** A moment of a burning fuse. Called again and again while it lasts. */
+  fuse(): void {
+    this.#hiss({ peak: 0.2 + Math.random() * 0.14, attack: 0.02, decay: 0.12, from: 5200, q: 1.1 });
+  }
+
+  /** Something thrown through the air. */
+  swish(): void {
+    this.#hiss({ peak: 0.3, attack: 0.07, decay: 0.12, from: 700, to: 2100, q: 1.2 });
+  }
+
+  /** One step or a landing, on what is under the foot. */
+  footstep(surface: Surface, weight: number): void {
+    const peak = 0.42 * weight;
+    if (surface === 'wood') {
+      this.#tone({ peak: peak * 0.9, decay: 0.07, from: 150 + Math.random() * 40, to: 80 });
+      this.#hiss({ peak: peak * 0.6, decay: 0.05, from: 900, to: 400, q: 1.5 });
+      if (Math.random() < 0.06) this.creak(0.12);
+    } else if (surface === 'stone' || surface === 'metal') {
+      this.#hiss({ peak: peak * 0.8, decay: 0.045, from: 2100, to: 1100, q: 1.2 });
+    } else {
+      this.#hiss({
+        peak,
+        attack: 0.012,
+        decay: 0.09,
+        from: surface === 'hay' ? 2600 : 1000,
+        to: 380,
+        q: 0.5,
+      });
+    }
+    if (Math.random() < 0.4) this.#tone({ peak: 0.012 * weight, decay: 0.1, from: 5400 });
+  }
+
+  /** Bullet meeting the scenery. */
+  strike(surface: Surface): void {
+    if (surface === 'metal') {
+      this.#tone({
+        peak: 0.35,
+        decay: 0.35,
+        from: 2600 + Math.random() * 900,
+        to: 1700,
+        type: 'triangle',
+        wet: 0.4,
+      });
+    } else if (surface === 'stone') {
+      this.#hiss({ peak: 0.5, decay: 0.07, from: 3200, to: 1400, q: 2, wet: 0.3 });
+      if (Math.random() < 0.4) this.#tone({ peak: 0.14, decay: 0.3, from: 3400, to: 1500, wet: 0.4 });
+    } else if (surface === 'wood') {
+      this.#tone({ peak: 0.5, decay: 0.06, from: 260, to: 120 });
+      this.#hiss({ peak: 0.45, decay: 0.06, from: 1500, to: 600, q: 1.4 });
+    } else this.impact(false);
+  }
+
+  /** A hand on the latch, and hinges that start to turn. */
+  door(open: boolean): void {
+    this.click(0, 1300, 0.3);
+    if (!this.#ctx) return;
+    const at = this.#ctx.currentTime + 0.08;
+    // Two hinges that never agree, sliding in pitch as the leaf gains speed.
+    const base = 230 + Math.random() * 120;
+    for (const [k, detune] of [
+      [0, 1],
+      [0.05, 1.34],
+    ] as const)
+      for (let i = 0; i < 9; i++)
+        this.#tone({
+          at: at + k + i * (0.026 + i * 0.0035),
+          peak: 0.09 * (1 - i / 11),
+          decay: 0.03,
+          from: base * detune * (open ? 1 + i * 0.07 : 1.6 - i * 0.06),
+          type: 'sawtooth',
+        });
+    this.#hiss({ at, peak: 0.1, attack: 0.12, decay: 0.2, from: 500, to: 900, q: 0.7 });
+  }
+
+  /** A leaf reaching the wall, or its frame. */
+  knock(open: boolean, strength: number): void {
+    const k = 0.25 + 0.75 * strength;
+    this.#tone({ peak: 0.75 * k, decay: 0.12, from: open ? 150 : 115, to: 55, wet: 0.2 });
+    this.#hiss({ peak: 0.5 * k, decay: 0.05, from: 1100, to: 500, q: 1.3 });
+    if (!open) this.click(0.02, 1700, 0.3 * k);
+  }
+
+  /** Old wood complaining. */
+  creak(peak: number): void {
+    if (!this.#ctx) return;
+    const at = this.#ctx.currentTime;
+    const base = 190 + Math.random() * 160;
+    for (let i = 0; i < 7; i++) {
+      this.#tone({
+        at: at + i * (0.032 + Math.random() * 0.014),
+        peak: peak * (0.3 + Math.random() * 0.4),
+        decay: 0.035,
+        from: base * (1 + i * 0.05),
+        type: 'sawtooth',
+      });
+    }
+  }
+
+  pickup(kind: 'weapon' | 'ammo' | 'bandage'): void {
+    if (kind === 'weapon') this.leather();
+    else if (kind === 'ammo') for (let i = 0; i < 5; i++) this.click(i * 0.045, 2900 + (i % 3) * 500, 0.2);
+    else this.bandage();
+  }
+
+  /** Cloth being torn and wound. */
+  bandage(): void {
+    this.#hiss({ peak: 0.3, attack: 0.05, decay: 0.2, from: 2400, to: 4200, q: 0.7 });
+  }
+
+  /** Confirms a hit to who fired. */
+  confirm(killed: boolean, head: boolean): void {
+    this.#tone({ peak: 0.28, decay: 0.05, from: head ? 1500 : 1050, type: 'triangle' });
+    if (killed)
+      this.#tone({
+        at: (this.#ctx?.currentTime ?? 0) + 0.07,
+        peak: 0.34,
+        decay: 0.2,
+        from: 620,
+        to: 580,
+        type: 'triangle',
+      });
+  }
+
+  hurt(): void {
+    this.#tone({ peak: 0.8, decay: 0.14, from: 120, to: 52 });
+    this.#hiss({ peak: 0.4, decay: 0.08, type: 'lowpass', from: 900, to: 250 });
+  }
+
+  /** A cicada, a bird or a loose board somewhere in the town. */
+  wilderness(): void {
+    if (!this.#ctx) return;
+    const at = this.#ctx.currentTime;
+    const kind = Math.random();
+    if (kind < 0.4) this.creak(0.14);
+    else if (kind < 0.75) {
+      for (let i = 0; i < 16; i++)
+        this.#hiss({ at: at + i * 0.055, peak: 0.035, attack: 0.01, decay: 0.03, from: 5600, q: 14 });
+    } else {
+      for (const [d, f] of [
+        [0, 1900],
+        [0.24, 1500],
+      ] as const)
+        this.#tone({ at: at + d, peak: 0.05, attack: 0.03, decay: 0.2, from: f, to: f * 0.72, wet: 1 });
+    }
   }
 
   leather(): void {
@@ -517,5 +822,6 @@ export class AudioSystem {
     clearInterval(this.#timer);
     void this.#ctx?.close();
     this.#ctx = null;
+    this.#shots.clear();
   }
 }

@@ -60,7 +60,11 @@ function mineEntrance(b: GeometryBuilder, x: number, z: number): void {
   for (const s of [-1, 1]) props.lantern(b, [x + 2.2, 2.5, z + s * 1.15]);
 }
 
-function rails(b: GeometryBuilder, from: readonly [number, number], to: readonly [number, number]): void {
+export function rails(
+  b: GeometryBuilder,
+  from: readonly [number, number],
+  to: readonly [number, number],
+): void {
   const [dx, dz] = [to[0] - from[0], to[1] - from[1]];
   const length = Math.hypot(dx, dz);
   b.transform.makeRotationY(Math.atan2(dx, dz)).setPosition(from[0], 0, from[1]);
@@ -71,8 +75,7 @@ function rails(b: GeometryBuilder, from: readonly [number, number], to: readonly
   b.transform.identity();
 }
 
-function oreCart(): THREE.BufferGeometry {
-  const b = new GeometryBuilder();
+export function oreCart(b: GeometryBuilder): void {
   b.box(0.95, 0.62, 1.35, '#5a5450', { at: [0, 0.68, 0], faceVary: 0.08 });
   b.box(1.03, 0.08, 1.43, '#3b3734', { at: [0, 0.98, 0] });
   b.box(0.7, 0.12, 1.2, '#3b3734', { at: [0, 0.34, 0] });
@@ -88,17 +91,16 @@ function oreCart(): THREE.BufferGeometry {
       faceVary: 0.12,
     });
   }
-  return b.build();
 }
 
 /** Headframe with its wheel, over the main shaft. */
-function headframe(b: GeometryBuilder, x: number, z: number): void {
+export function headframe(b: GeometryBuilder, x: number, z: number, lowest = 0): void {
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
       b.box(0.34, 12.4, 0.34, TIMBER, { at: [x + sx * 1.9, 6, z + sz * 1.9], rot: [sz * -8, 0, sx * 8] });
     }
   }
-  for (let i = 0; i < 5; i++) {
+  for (let i = lowest; i < 5; i++) {
     const w = 5.2 - i * 0.62;
     for (const s of [-1, 1]) {
       b.box(w, 0.2, 0.2, '#8a6641', { at: [x, 1.2 + i * 2.3, z + (s * w) / 2] });
@@ -109,11 +111,11 @@ function headframe(b: GeometryBuilder, x: number, z: number): void {
   b.box(0.05, 11, 0.05, '#2d2826', { at: [x, 6.5, z] });
 }
 
-function tent(b: GeometryBuilder, x: number, z: number, turn: number, color: string): void {
+export function tent(b: GeometryBuilder, x: number, z: number, turn: number, color: string): void {
   b.transform.makeRotationY((turn * Math.PI) / 180).setPosition(x, 0, z);
   b.add(new THREE.CylinderGeometry(1.75, 1.75, 3.6, 3), color, {
     at: [0, 0.85, 0],
-    rot: [90, 0, 180],
+    rot: [90, 180, 0],
     scale: [1, 1, 1],
     faceVary: 0.05,
   });
@@ -216,9 +218,11 @@ export class SilverGulch extends Arena {
     this.#wheel.add(new THREE.Mesh(wheel.build(), paintedMaterial));
     this.#wheel.position.set(18, 13.5, 6);
     this.add(this.#wheel);
-    this.#cart = new THREE.Mesh(oreCart(), paintedMaterial);
+    const cart = new GeometryBuilder();
+    oreCart(cart);
+    this.#cart = new THREE.Mesh(cart.build(), paintedMaterial);
     this.#cart.castShadow = true;
-    const parked = new THREE.Mesh(oreCart(), paintedMaterial);
+    const parked = new THREE.Mesh(this.#cart.geometry, paintedMaterial);
     parked.castShadow = true;
     parked.position.set(-7.7, 0, -1);
     parked.rotation.y = Math.PI / 2;

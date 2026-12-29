@@ -1,4 +1,4 @@
-import { ROOM_PASSWORD_LENGTH, WRONG_PASSWORD } from '@dead-noon/protocol';
+import { OTHER_MODE, ROOM_PASSWORD_LENGTH, WRONG_PASSWORD } from '@dead-noon/protocol';
 import { Button } from '@dead-noon/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
@@ -8,7 +8,7 @@ import { Results } from '../components/Results.tsx';
 import { useGame } from '../game/useGame.ts';
 import { useMatch } from '../stores/match.ts';
 
-function Notice({ text, onLeave }: { text: string; onLeave?: () => void }) {
+export function Notice({ text, onLeave }: { text: string; onLeave?: () => void }) {
   return (
     <div className="absolute inset-0 grid place-items-center bg-ink/70 p-6 text-center" role="status">
       <div>
@@ -60,7 +60,7 @@ export function TrainingPage() {
   return <MatchScreen waiting="Preparando o duelo…" />;
 }
 
-function PasswordForm({
+export function PasswordForm({
   wrong,
   onSubmit,
   onLeave,
@@ -121,7 +121,10 @@ export function DuelPage({ code }: { code: string }) {
       () => cancelled && game.leave(),
       (e: unknown) => {
         if (cancelled) return;
-        const locked = (e as { code?: number }).code === WRONG_PASSWORD;
+        const reason = (e as { code?: number }).code;
+        if (reason === OTHER_MODE)
+          return void navigate({ to: '/outlaw/$code', params: { code }, replace: true });
+        const locked = reason === WRONG_PASSWORD;
         if (!locked) console.error(e);
         setError(locked ? 'password' : 'closed');
       },
@@ -130,7 +133,7 @@ export function DuelPage({ code }: { code: string }) {
       cancelled = true;
       game.leave();
     };
-  }, [game, code, attempt]);
+  }, [game, code, attempt, navigate]);
 
   if (error === 'password') {
     return (

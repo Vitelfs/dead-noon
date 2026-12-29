@@ -18,7 +18,8 @@
     "test": "turbo run test",
     "test:e2e": "playwright test",
     "balance": "pnpm --filter @dead-noon/game-core balance",
-    "precision": "pnpm --filter @dead-noon/game-core precision"
+    "precision": "pnpm --filter @dead-noon/game-core precision",
+    "balance:outlaw": "pnpm --filter @dead-noon/game-core balance:outlaw"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

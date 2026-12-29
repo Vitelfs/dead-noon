@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./state": "./src/state.ts",
+    "./outlaw-state": "./src/outlawState.ts",
     "./ticket": "./src/ticket.ts"
   },
   "scripts": {

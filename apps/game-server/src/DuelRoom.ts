@@ -1,5 +1,5 @@
-import { createHash, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-import { type Client, CloseCode, matchMaker, Room, ServerError } from '@colyseus/core';
+import { randomInt, randomUUID } from 'node:crypto';
+import { type Client, CloseCode, Room } from '@colyseus/core';
 import { DEFAULT_RULES, MatchEngine, type Rules } from '@dead-noon/game-core';
 import {
   CLOCK,
@@ -13,10 +13,7 @@ import {
   probeReplySchema,
   RECONNECT_WINDOW_S,
   REWARD,
-  ROOM_CODE_ALPHABET,
-  ROOM_CODE_LENGTH,
   roomOptionsSchema,
-  WRONG_PASSWORD,
 } from '@dead-noon/protocol';
 import { DuelState, syncState } from '@dead-noon/protocol/state';
 import {
@@ -27,6 +24,7 @@ import {
   type MatchSnapshot,
   type RoundReason,
 } from '@dead-noon/shared-types';
+import { RoomLock, uniqueRoomCode } from './access.ts';
 import { type Entrant, readEntrant, reportMatch } from './accounts.ts';
 import type { RoomMetadata } from './listing.ts';
 import { LatencyMeter } from './latency.ts';
@@ -47,8 +45,6 @@ interface Session {
   invalid: number;
 }
 
-const digest = (text: string) => createHash('sha256').update(text).digest();
-
 export class DuelRoom extends Room<{ state: DuelState; metadata: RoomMetadata }> {
   override maxClients = 2;
   override patchRate = 33;
@@ -67,9 +63,7 @@ export class DuelRoom extends Room<{ state: DuelState; metadata: RoomMetadata }>
   #duelStartedAt = 0;
   #lastPhaseChange = 0;
   #seenPhase: MatchPhase = 'WAITING_FOR_PLAYERS';
-  #password: Buffer | null = null;
-  /** Shared by everyone who tries, so that a password cannot be guessed by insisting. */
-  #guesses = new RateLimiter(0.5, 10);
+  #lock = new RoomLock();
 
   override async onCreate(options: unknown): Promise<void> {
     this.roomId = await uniqueRoomCode();
@@ -77,10 +71,10 @@ export class DuelRoom extends Room<{ state: DuelState; metadata: RoomMetadata }>
     await this.setPrivate(true);
     if (this.mode !== 'ranked') {
       const { title, password } = roomOptionsSchema.catch({}).parse(options);
-      if (password) this.#password = digest(password);
+      this.#lock.set(password);
       await this.setMetadata({
         title: title || `Sala de ${readEntrant(options).name}`,
-        locked: this.#password !== null,
+        locked: this.#lock.locked,
       });
     }
     this.engine = new MatchEngine({
@@ -140,11 +134,7 @@ export class DuelRoom extends Room<{ state: DuelState; metadata: RoomMetadata }>
 
   /** A lost connection comes back with its own token and does not go through here. */
   override onAuth(_client: Client, options: unknown): boolean {
-    if (!this.#password) return true;
-    const { password = '' } = roomOptionsSchema.catch({}).parse(options);
-    if (this.#guesses.take(performance.now()) && timingSafeEqual(digest(password), this.#password))
-      return true;
-    throw new ServerError(WRONG_PASSWORD, 'Senha incorreta');
+    return this.#lock.open(options);
   }
 
   override onJoin(client: Client, options: unknown): void {
@@ -287,13 +277,3 @@ export class DuelRoom extends Room<{ state: DuelState; metadata: RoomMetadata }>
 }
 
 export const randomArena = (): ArenaId => ARENA_IDS[randomInt(ARENA_IDS.length)]!;
-
-async function uniqueRoomCode(): Promise<string> {
-  for (;;) {
-    const code = Array.from(
-      { length: ROOM_CODE_LENGTH },
-      () => ROOM_CODE_ALPHABET[randomInt(ROOM_CODE_ALPHABET.length)],
-    ).join('');
-    if ((await matchMaker.query({ roomId: code })).length === 0) return code;
-  }
-}

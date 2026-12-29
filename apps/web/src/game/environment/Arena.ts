@@ -1,4 +1,4 @@
-import type { ArenaId } from '@dead-noon/shared-types';
+import type { ArenaId, OutlawMapId } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { deform, GeometryBuilder } from '../assets/GeometryBuilder.ts';
 import { paintedMaterial } from '../assets/materials.ts';
@@ -160,7 +160,7 @@ export function createSign(spec: SignSpec): THREE.Mesh {
 
 /** What every place has: sky, ground, light and cleanup. The street itself is the same in all. */
 export abstract class Arena extends THREE.Group {
-  abstract readonly arenaId: ArenaId;
+  abstract readonly arenaId: ArenaId | OutlawMapId;
   readonly sun: THREE.DirectionalLight;
   readonly fog: THREE.Fog;
   readonly air: string;
@@ -168,7 +168,7 @@ export abstract class Arena extends THREE.Group {
   #sky: THREE.Mesh;
   #owned: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
 
-  constructor(private readonly palette: ArenaPalette) {
+  constructor(readonly palette: ArenaPalette) {
     super();
     this.sun = new THREE.DirectionalLight(palette.sun.color, palette.sun.intensity);
     this.air = palette.air;

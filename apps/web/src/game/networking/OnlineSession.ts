@@ -9,6 +9,7 @@ import {
   type RoomKind,
   type RoomListing,
   type RoomOptions,
+  OTHER_MODE,
   PROBE,
   REWARD,
   ROOMS,
@@ -18,10 +19,11 @@ import {
 import type { GameEvent, RoomSnapshot } from '@dead-noon/shared-types';
 import type { ConnectionStatus } from '../../stores/match.ts';
 import { type Action, type DuelSession, isSequenced } from './DuelSession.ts';
+import { ServerClock } from './ServerClock.ts';
 
-const TOKEN_KEY = 'dead-noon:reconnect';
+export const TOKEN_KEY = 'dead-noon:reconnect';
 
-function serverUrl(): string {
+export function serverUrl(): string {
   const configured = import.meta.env.VITE_GAME_SERVER_URL as string | undefined;
   if (configured) return configured;
   const { protocol, hostname, host } = location;
@@ -33,6 +35,13 @@ export async function listRooms(signal?: AbortSignal): Promise<RoomListing[]> {
   const res = await fetch(serverUrl() + ROOMS_PATH, { signal: signal ?? null });
   if (!res.ok) throw new Error(`Room list: ${res.status}`);
   return (await res.json()) as RoomListing[];
+}
+
+/** Codes look alike in both modes. Someone who used the wrong door is told so and leaves. */
+export function refuseOther(room: Room, outlaw: boolean): Room {
+  if ((room.name === ROOMS.outlaw) === outlaw) return room;
+  void room.leave();
+  throw Object.assign(new Error('This room belongs to the other mode'), { code: OTHER_MODE });
 }
 
 /** Match hosted by the authoritative server. */
@@ -47,13 +56,12 @@ export class OnlineSession implements DuelSession {
   #room: Room;
   #snapshot: RoomSnapshot | null = null;
   #seq = 0;
-  #clock: { rtt: number; offset: number }[] = [];
-  #offset: number | null = null;
-  #sinceClock = Infinity;
+  readonly #clock: ServerClock;
   #connected = true;
 
   private constructor(room: Room) {
     this.#room = room;
+    this.#clock = new ServerClock((c) => room.send(CLOCK, { c }));
     this.localId = room.sessionId;
     this.roomCode = room.roomId;
     this.#remember();
@@ -69,27 +77,14 @@ export class OnlineSession implements DuelSession {
     room.onMessage(EVENT, (event: GameEvent) => this.onEvent(event));
     room.onMessage(REWARD, (reward: MatchReward) => this.onReward(reward));
     room.onMessage(PROBE, (probe: unknown) => room.send(PROBE, probe));
-    room.onMessage(CLOCK, ({ c, s }: ClockReply) => {
-      const now = performance.now();
-      const rtt = now - c;
-      this.#clock.push({ rtt, offset: s + rtt / 2 - now });
-      if (this.#clock.length > 12) this.#clock.shift();
-      // The fastest exchange suffered the least queueing, so its midpoint is the most accurate.
-      const best = this.#clock.reduce((a, b) => (b.rtt < a.rtt ? b : a));
-      // Large corrections jump, small ones glide so that the countdown never stutters.
-      this.#offset =
-        this.#offset === null || Math.abs(best.offset - this.#offset) > 100
-          ? best.offset
-          : this.#offset + (best.offset - this.#offset) * 0.3;
-    });
+    room.onMessage(CLOCK, (reply: ClockReply) => this.#clock.answer(reply));
     room.onDrop(() => {
       this.#connected = false;
       this.onStatus('reconnecting');
     });
     room.onReconnect(() => {
       this.#connected = true;
-      this.#clock = [];
-      this.#sinceClock = Infinity;
+      this.#clock.restart();
       this.#remember();
       this.onStatus('connected');
     });
@@ -129,7 +124,7 @@ export class OnlineSession implements DuelSession {
         sessionStorage.removeItem(TOKEN_KEY);
       }
     }
-    return new OnlineSession(await client.joinById(code, options));
+    return new OnlineSession(refuseOther(await client.joinById(code, options), false));
   }
 
   #remember(): void {
@@ -141,12 +136,12 @@ export class OnlineSession implements DuelSession {
   }
 
   now(): number {
-    return performance.now() + (this.#offset ?? 0);
+    return this.#clock.now();
   }
 
   snapshot(): RoomSnapshot | null {
     // Without a synchronized clock nothing in the state can be placed in time.
-    return this.#offset === null ? null : this.#snapshot;
+    return this.#clock.synced ? this.#snapshot : null;
   }
 
   send(action: Action): number {
@@ -163,12 +158,7 @@ export class OnlineSession implements DuelSession {
   }
 
   update(dt: number): void {
-    this.#sinceClock += dt;
-    const interval = this.#clock.length < 6 ? 0.25 : 3;
-    if (this.#connected && this.#sinceClock >= interval) {
-      this.#sinceClock = 0;
-      this.#room.send(CLOCK, { c: performance.now() });
-    }
+    if (this.#connected) this.#clock.update(dt);
   }
 
   leave(): void {
