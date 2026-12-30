@@ -1,4 +1,12 @@
-import type { AmmoType, GunId, LootItem, WeaponId } from '@dead-noon/shared-types';
+import {
+  type AmmoType,
+  type GunId,
+  type HeldId,
+  type LootItem,
+  MELEE_IDS,
+  type MeleeId,
+  type WeaponId,
+} from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -6,6 +14,7 @@ import { FABRICS } from '../assets/fabrics.ts';
 import { type AddOptions, GeometryBuilder, loft } from '../assets/GeometryBuilder.ts';
 import { characterMaterial, outlineMaterial } from '../assets/materials.ts';
 import { gunSize, Revolver } from '../weapons/buildRevolver.ts';
+import { Blade } from './blades.ts';
 
 const STEEL = { roughness: 0.38, metalness: 0.6, tile: FABRICS.metal } satisfies AddOptions;
 const WOOD = { roughness: 0.55, metalness: 0, tile: FABRICS.leather, smooth: 0.4 } satisfies AddOptions;
@@ -173,12 +182,44 @@ const BUILDERS: Record<LongGun, () => Partial<Record<Part, GeometryBuilder>>> = 
       hammer,
     };
   },
+  // A buffalo rifle: one heavy eight-sided barrel, and a block that the lever takes down to load.
+  sharps: () => {
+    const [wood, steel, brass] = ['#6b3517', '#3f4a57', '#d39c3d'];
+    const body = new GeometryBuilder(STEEL);
+    stock(body, wood, 0.32, 0.066);
+    block(body, [0.04, 0.074, 0.15], '#7d8792', { at: [0, 0.048, 0.075] });
+    block(body, [0.044, 0.02, 0.05], brass, { at: [0, 0.088, 0.09] });
+    forend(body, wood, 0.15, 0.42, 0.0245, 0.05);
+    body.cylinder(0.0155, 0.0195, 0.62, 8, steel, {
+      at: [0, 0.073, 0.45],
+      rot: [90, 22.5, 0],
+      faceVary: 0.06,
+    });
+    body.cylinder(0.0075, 0.0075, 0.002, 8, '#0c0b0a', { at: [0, 0.073, 0.761], rot: [90, 0, 0] });
+    block(body, [0.03, 0.05, 0.02], brass, { at: [0, 0.056, 0.41] });
+    // Long brass telescope on two rings
+    body.cylinder(0.0085, 0.0085, 0.5, 10, brass, { at: [0, 0.121, 0.24], rot: [90, 0, 0] });
+    for (const z of [-0.01, 0.49])
+      body.cylinder(0.0115, 0.0115, 0.03, 10, '#3a3d40', { at: [0, 0.121, z], rot: [90, 0, 0] });
+    for (const z of [0.09, 0.42]) block(body, [0.012, 0.04, 0.014], '#3a3d40', { at: [0, 0.102, z] });
+    body.box(0.006, 0.02, 0.006, steel, { at: [0, 0.006, 0.045], rot: [18, 0, 0] });
+    const lever = new GeometryBuilder(STEEL);
+    lever.add(new THREE.TorusGeometry(0.028, 0.005, 5, 14), steel, {
+      at: [0, -0.022, -0.05],
+      rot: [0, 90, 0],
+      scale: [1.5, 0.8, 1],
+    });
+    const hammer = new GeometryBuilder(STEEL);
+    block(hammer, [0.013, 0.04, 0.015], steel, { at: [0.016, 0.014, 0] });
+    return { body, lever, hammer };
+  },
 };
 
 const PIVOTS: Record<LongGun, Partial<Record<Part, readonly [number, number, number]>>> = {
   rifle: { lever: [0, 0.012, 0.07], hammer: [0, 0.075, -0.004] },
   shotgun: { barrel: [0, 0.034, 0.122], hammer: [0, 0.07, 0.012] },
   blunderbuss: { barrel: [0, 0.066, 0], hammer: [0, 0.055, 0] },
+  sharps: { lever: [0, 0.012, 0.075], hammer: [0, 0.066, 0.005] },
 };
 /** Where the other hand goes, and where the sights are, in the frame of the gun. */
 const HOLDS: Record<LongGun, { support: readonly [number, number, number]; sight: number; muzzle: number }> =
@@ -186,6 +227,7 @@ const HOLDS: Record<LongGun, { support: readonly [number, number, number]; sight
     rifle: { support: [0, 0.028, 0.33], sight: 0.109, muzzle: 0.71 },
     shotgun: { support: [0, 0.018, 0.29], sight: 0.088, muzzle: 0.63 },
     blunderbuss: { support: [0, 0.015, 0.24], sight: 0.114, muzzle: 0.48 },
+    sharps: { support: [0, 0.024, 0.31], sight: 0.134, muzzle: 0.77 },
   };
 /** Long guns are measured from real ones and then made thick and stubby, like everything else. */
 const CHUNK = new THREE.Vector3(1.55, 1.38, 0.86);
@@ -203,11 +245,11 @@ export class Gun extends THREE.Group {
   #cocked = 0;
 
   constructor(
-    readonly gun: GunId,
+    readonly model: GunId,
     finish = 'default',
   ) {
     super();
-    const handgun = HANDGUNS[gun];
+    const handgun = HANDGUNS[model];
     this.long = !handgun;
     if (handgun) {
       this.support = new THREE.Vector3(...GRIP_SUPPORT);
@@ -216,7 +258,7 @@ export class Gun extends THREE.Group {
       this.add(this.#revolver);
       this.muzzle.position.copy(this.#revolver.muzzle.position).multiplyScalar(this.#revolver.scale.x);
     } else {
-      const long = gun as LongGun;
+      const long = model as LongGun;
       const hold = HOLDS[long];
       this.support = new THREE.Vector3(...hold.support).multiply(CHUNK);
       this.sight = hold.sight * CHUNK.y;
@@ -249,8 +291,9 @@ export class Gun extends THREE.Group {
 
   /** `lever` from 0 (closed) to 1; `open` tips the barrels of whatever breaks open. */
   pose(lever: number, open: number): void {
-    if (this.#parts.lever) this.#parts.lever.rotation.x = lever * 0.95;
-    if (this.gun === 'shotgun') this.#parts.barrel!.rotation.x = open * 0.62;
+    if (this.#parts.lever)
+      this.#parts.lever.rotation.x = (this.model === 'sharps' ? Math.max(lever, open) : lever) * 0.95;
+    if (this.model === 'shotgun') this.#parts.barrel!.rotation.x = open * 0.62;
     const revolver = this.#revolver;
     if (revolver) revolver.cylinder.position.x = open * 0.045;
   }
@@ -260,6 +303,13 @@ export class Gun extends THREE.Group {
     const hammer = this.#parts.hammer;
     if (hammer) hammer.rotation.x += (-0.7 * this.#cocked - hammer.rotation.x) * (1 - Math.exp(-40 * dt));
   }
+}
+
+export type Held = Gun | Blade;
+/** Whatever a hand can carry. The finish is that of the revolver that the player chose. */
+export function heldModel(id: HeldId, finish: string): Held {
+  if ((MELEE_IDS as readonly string[]).includes(id)) return new Blade(id as MeleeId);
+  return new Gun(id as GunId, id === 'revolver' ? finish : 'default');
 }
 
 function partGeometry(id: LongGun, part: Part): THREE.BufferGeometry | undefined {
@@ -348,6 +398,46 @@ export function dynamiteModel(): THREE.Object3D {
 /** End of the fuse, in the frame of the model. */
 export const FUSE = new THREE.Vector3(0.014, 0.16, 0);
 
+/** The crate that everybody fights for. Its lid is the second child, and turns around its back edge. */
+export function supplyModel(): THREE.Group {
+  const parts = ['supply', 'supply/lid'].map((key) => {
+    let geometry = cache.get(key);
+    if (!geometry) {
+      const b = new GeometryBuilder(WOOD);
+      const [wood, iron, paint] = ['#7a4a26', '#3d4247', '#b3301f'];
+      if (key === 'supply') {
+        b.box(0.92, 0.46, 0.62, wood, { at: [0, 0.23, 0] });
+        for (const s of [-1, 1]) {
+          for (const y of [0.09, 0.24, 0.39])
+            b.box(0.94, 0.125, 0.02, '#94602f', { at: [0, y, s * 0.312], vary: 0.08 });
+          b.box(0.95, 0.07, 0.012, paint, { at: [0, 0.24, s * 0.324] });
+          for (const x of [-0.34, 0.34])
+            b.box(0.06, 0.47, 0.03, iron, { ...STEEL, at: [x, 0.235, s * 0.322] });
+          b.add(new THREE.TorusGeometry(0.06, 0.012, 6, 14, Math.PI), iron, {
+            ...STEEL,
+            at: [s * 0.475, 0.3, 0],
+            rot: [180, 90, 0],
+          });
+        }
+        b.box(0.84, 0.01, 0.54, '#2a1a10', { at: [0, 0.462, 0] });
+      } else {
+        // From the hinge at the back.
+        b.box(0.96, 0.05, 0.66, '#94602f', { at: [0, 0.03, 0.33], vary: 0.05 });
+        b.box(0.97, 0.052, 0.09, paint, { at: [0, 0.031, 0.33] });
+        for (const x of [-0.34, 0.34]) b.box(0.06, 0.06, 0.675, iron, { ...STEEL, at: [x, 0.032, 0.33] });
+        b.box(0.1, 0.12, 0.03, '#d9a441', { ...STEEL, at: [0, -0.02, 0.67] });
+      }
+      cache.set(key, (geometry = b.build()));
+    }
+    const mesh = new THREE.Mesh(geometry, characterMaterial);
+    mesh.castShadow = true;
+    mesh.add(new THREE.Mesh(geometry, outlineMaterial));
+    return mesh;
+  });
+  parts[1]!.position.set(0, 0.47, -0.33);
+  return new THREE.Group().add(...parts);
+}
+
 /** An item as it lies in the town. */
 export function lootModel(item: Pick<LootItem, 'kind' | 'type'>): THREE.Object3D {
   if (item.kind === 'weapon') {
@@ -357,6 +447,13 @@ export function lootModel(item: Pick<LootItem, 'kind' | 'type'>): THREE.Object3D
     gun.position.y = 0.055;
     gun.position.z = gun.long ? -0.18 : -0.08;
     return new THREE.Group().add(gun);
+  }
+  if (item.kind === 'dynamite') {
+    const bundle = dynamiteModel();
+    bundle.scale.setScalar(1.25);
+    bundle.rotation.z = Math.PI / 2;
+    bundle.position.y = 0.045;
+    return new THREE.Group().add(bundle);
   }
   const geometry = supplies(item.kind === 'bandage' ? 'bandage' : item.type);
   const mesh = new THREE.Mesh(geometry, characterMaterial);

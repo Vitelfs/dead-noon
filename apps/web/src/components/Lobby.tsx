@@ -1,5 +1,5 @@
 import { cosmeticName, WEAPONS } from '@dead-noon/game-core';
-import { Button, cn } from '@dead-noon/ui';
+import { Button, cn, Fit } from '@dead-noon/ui';
 import { useState } from 'react';
 import { useGame } from '../game/useGame.ts';
 import { ARENA_IDS } from '@dead-noon/shared-types';
@@ -64,8 +64,8 @@ export function Lobby({ match, onLeave }: { match: UiMatch; onLeave: () => void 
   };
 
   return (
-    <div className="absolute inset-0 overflow-y-auto" data-testid="lobby">
-      <div className="flex min-h-full flex-col justify-between gap-6">
+    <Fit inner="flex flex-col" data-testid="lobby">
+      <div className="flex flex-1 flex-col justify-between gap-6">
         <header className="grid grid-cols-2 items-start gap-4 bg-linear-to-b from-ink/85 to-transparent p-6 pb-10 md:grid-cols-[1fr_auto_1fr]">
           <Button className="justify-self-start" onClick={onLeave}>
             Sair da sala
@@ -77,7 +77,7 @@ export function Lobby({ match, onLeave }: { match: UiMatch; onLeave: () => void 
             )}
           >
             <p className="on-scene text-lg">Código da sala</p>
-            <p className="on-scene font-display text-5xl tracking-widest select-all" data-testid="room-code">
+            <p className="on-scene font-display text-5xl tracking-widest select-text" data-testid="room-code">
               {match.roomCode}
             </p>
             <Button variant="ghost" className="on-scene text-bone" onClick={copy}>
@@ -173,6 +173,6 @@ export function Lobby({ match, onLeave }: { match: UiMatch; onLeave: () => void 
           )}
         </div>
       </div>
-    </div>
+    </Fit>
   );
 }

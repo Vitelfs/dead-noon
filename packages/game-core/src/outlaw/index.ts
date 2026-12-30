@@ -1,8 +1,14 @@
 export * from './actor.ts';
+export { type BodyAt, bodyParts, castBody } from './body.ts';
+export { prepareWays } from './bot.ts';
 export * from './engine.ts';
 export * from './guns.ts';
 export * from './interaction.ts';
 export * from './maps.ts';
+export * from './materials.ts';
+export * from './melee.ts';
+export { supplySolid } from './supply.ts';
+export * from './objects.ts';
 export * from './modes.ts';
 export * from './plan.ts';
 export * from './nav.ts';

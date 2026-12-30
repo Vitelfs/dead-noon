@@ -4,11 +4,13 @@ import {
   CLOCK,
   type ClockReply,
   EVENT,
+  KICKED,
   type JoinOptions,
   OUTLAW_BOT,
   OUTLAW_CHARACTER,
   OUTLAW_GUN,
   OUTLAW_INPUT,
+  OUTLAW_KICK,
   OUTLAW_READY,
   OUTLAW_SELF,
   OUTLAW_SETTINGS,
@@ -21,7 +23,7 @@ import {
 import type {
   BotLevel,
   CharacterId,
-  GunId,
+  HeldId,
   OutlawEvent,
   OutlawMatchSettings,
   OutlawSnapshot,
@@ -74,9 +76,10 @@ export class OutlawSession {
       this.#remember();
       this.onStatus('connected');
     });
-    room.onLeave(() => {
+    room.onLeave((code) => {
       this.#connected = false;
-      this.onStatus('closed');
+      if (code === KICKED) sessionStorage.removeItem(TOKEN_KEY);
+      this.onStatus(code === KICKED ? 'kicked' : 'closed');
     });
   }
 
@@ -135,12 +138,16 @@ export class OutlawSession {
     if (this.#connected) this.#room.send(OUTLAW_TEAM, { team });
   }
 
-  gun(gun: GunId): void {
+  gun(gun: HeldId): void {
     if (this.#connected) this.#room.send(OUTLAW_GUN, { gun });
   }
 
-  bot(order: { level: BotLevel } | { remove: string }): void {
-    if (this.#connected) this.#room.send(OUTLAW_BOT, order);
+  addBot(level: BotLevel): void {
+    if (this.#connected) this.#room.send(OUTLAW_BOT, { level });
+  }
+
+  kick(id: string): void {
+    if (this.#connected) this.#room.send(OUTLAW_KICK, { id });
   }
 
   leave(): void {

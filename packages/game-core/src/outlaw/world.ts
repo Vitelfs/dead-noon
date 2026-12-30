@@ -1,4 +1,6 @@
 import type { Point, Surface } from '@dead-noon/shared-types';
+import { MATERIALS } from './materials.ts';
+import { DOORS } from './objects.ts';
 
 /** Solid volume, always square to the axes. The look of the town has far more detail than this. */
 export interface Solid {
@@ -9,6 +11,24 @@ export interface Solid {
   shots: boolean;
   /** Index of the door it belongs to: it is only there while the door is closed. */
   door?: number;
+  /** Position in the list of objects of the map, or more for panes and doors: it is only there until it breaks. */
+  object?: number;
+  /** Part of the volume that is really material. 1 when not given. */
+  density?: number;
+  /** An upright cylinder inside the box, instead of the box. */
+  round?: boolean;
+  /** Finer shape of something that people meet as a plain box: only bullets touch it. */
+  ghost?: boolean;
+}
+
+/** What a bullet goes into, in the order in which it does. */
+export interface Crossing extends RayHit {
+  surface: Surface;
+  /** Distance at which it would come out. */
+  exit: number;
+  /** Power lost on the way through, or Infinity when it stops there. */
+  cost: number;
+  object: number | undefined;
 }
 
 export interface Ladder {
@@ -32,6 +52,10 @@ const UP: Point = [0, 1, 0];
 export class World {
   /** One bit per door, set while it is open. */
   doors = 0;
+  /** Objects that somebody broke. */
+  readonly broken = new Set<number>();
+  /** Stands somewhere for a while, and only people run into it. */
+  extra: Solid | null = null;
   #cells = new Map<number, Solid[]>();
 
   constructor(
@@ -39,6 +63,7 @@ export class World {
     readonly ladders: readonly Ladder[],
   ) {
     for (const s of solids) {
+      if (s.ghost) continue;
       for (let x = Math.floor((s.min[0] - 1) / CELL); x <= Math.floor((s.max[0] + 1) / CELL); x++) {
         for (let z = Math.floor((s.min[2] - 1) / CELL); z <= Math.floor((s.max[2] + 1) / CELL); z++) {
           const key = cellKey(x, z);
@@ -51,16 +76,18 @@ export class World {
   }
 
   isOpen(door: number): boolean {
-    return (this.doors & (1 << door)) !== 0;
+    return (this.doors & (1 << door)) !== 0 || this.broken.has(DOORS + door);
   }
 
   #present(s: Solid): boolean {
+    if (s.object !== undefined && this.broken.has(s.object)) return false;
     return s.door === undefined || !this.isOpen(s.door);
   }
 
   /** Solids that may touch a body standing there. Valid for a radius under one metre. */
   #near(x: number, z: number): readonly Solid[] {
-    return this.#cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? [];
+    const cell = this.#cells.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? [];
+    return this.extra ? [...cell, this.extra] : cell;
   }
 
   /** Highest floor under a disc, not above `limit`. */
@@ -151,7 +178,7 @@ export class World {
     return null;
   }
 
-  /** First thing that a bullet meets. `d` must have length one. */
+  /** First thing in the way that is not glass. `d` must have length one. */
   raycast(o: Point, d: Point, limit: number): RayHit {
     let distance = limit;
     let surface: Surface | 'none' = 'none';
@@ -161,38 +188,39 @@ export class World {
       surface = 'dirt';
     }
     for (const s of this.solids) {
-      if (!s.shots || !this.#present(s)) continue;
-      let enter = 0;
-      let leave = distance;
-      let axis = -1;
-      for (let k = 0; k < 3; k++) {
-        const speed = d[k]!;
-        if (Math.abs(speed) < 1e-9) {
-          if (o[k]! < s.min[k]! || o[k]! > s.max[k]!) {
-            leave = -1;
-            break;
-          }
-          continue;
-        }
-        const a = (s.min[k]! - o[k]!) / speed;
-        const b = (s.max[k]! - o[k]!) / speed;
-        const first = Math.min(a, b);
-        if (first > enter) {
-          enter = first;
-          axis = k;
-        }
-        leave = Math.min(leave, Math.max(a, b));
-        if (enter > leave) break;
-      }
-      // Without an entry face the ray starts inside, which only happens to a clipped eye.
-      if (enter > leave || leave < 0 || axis < 0) continue;
-      distance = enter;
+      if (!s.shots || s.surface === 'glass' || !this.#present(s)) continue;
+      const met = meet(s, o, d, distance);
+      if (!met) continue;
+      ({ enter: distance, normal } = met);
       surface = s.surface;
-      const n: [number, number, number] = [0, 0, 0];
-      n[axis] = -Math.sign(d[axis]!);
-      normal = n;
     }
     return { distance, surface, normal };
+  }
+
+  /** Everything on the way of a bullet, closest first, down to what stops it for good. */
+  trace(o: Point, d: Point, limit: number): Crossing[] {
+    const found: Crossing[] = [];
+    let end = limit;
+    const add = (
+      enter: number,
+      exit: number,
+      normal: Point,
+      s: Pick<Solid, 'surface' | 'density' | 'object'>,
+    ) => {
+      const cost = (exit - enter) * MATERIALS[s.surface].resistance * (s.density ?? 1);
+      if (cost === Infinity) end = Math.min(end, enter);
+      found.push({ distance: enter, exit, normal, surface: s.surface, cost, object: s.object });
+    };
+    if (d[1] < 0) {
+      const ground = Math.max(0, -o[1] / d[1]);
+      if (ground < limit) add(ground, ground + 1, UP, { surface: 'dirt' });
+    }
+    for (const s of this.solids) {
+      if (!s.shots || !this.#present(s)) continue;
+      const met = meet(s, o, d, end);
+      if (met) add(met.enter, met.leave, met.normal, s);
+    }
+    return found.filter((c) => c.distance <= end).sort((a, b) => a.distance - b.distance);
   }
 
   /** Whether nothing solid stands between two points. */
@@ -220,4 +248,63 @@ function touches(s: Solid, x: number, z: number, radius: number): boolean {
   const dx = x - Math.min(s.max[0], Math.max(s.min[0], x));
   const dz = z - Math.min(s.max[2], Math.max(s.min[2], z));
   return dx * dx + dz * dz < radius * radius;
+}
+
+/** Where a ray goes into a solid and comes out of it. One that starts inside does not meet it. */
+function meet(
+  s: Solid,
+  o: Point,
+  d: Point,
+  limit: number,
+): { enter: number; leave: number; normal: Point } | null {
+  let enter = 0;
+  let leave = Infinity;
+  /** Axis of the face it came through, or 3 for the side of a cylinder. */
+  let face = -1;
+  for (let k = 0; k < 3; k++) {
+    if (s.round && k !== 1) continue;
+    const speed = d[k]!;
+    if (Math.abs(speed) < 1e-9) {
+      if (o[k]! < s.min[k]! || o[k]! > s.max[k]!) return null;
+      continue;
+    }
+    const a = (s.min[k]! - o[k]!) / speed;
+    const b = (s.max[k]! - o[k]!) / speed;
+    if (Math.min(a, b) > enter) {
+      enter = Math.min(a, b);
+      face = k;
+    }
+    leave = Math.min(leave, Math.max(a, b));
+    if (enter > leave || enter > limit) return null;
+  }
+  if (s.round) {
+    const [cx, cz] = [(s.min[0] + s.max[0]) / 2, (s.min[2] + s.max[2]) / 2];
+    const radius = (s.max[0] - s.min[0]) / 2;
+    const [x, z] = [o[0] - cx, o[2] - cz];
+    const a = d[0] * d[0] + d[2] * d[2];
+    const c = x * x + z * z - radius * radius;
+    if (a < 1e-12) {
+      if (c > 0) return null;
+    } else {
+      const b = x * d[0] + z * d[2];
+      const h = b * b - a * c;
+      if (h < 0) return null;
+      const near = (-b - Math.sqrt(h)) / a;
+      if (near > enter) {
+        enter = near;
+        face = 3;
+      }
+      leave = Math.min(leave, (-b + Math.sqrt(h)) / a);
+    }
+  }
+  if (face < 0 || enter > leave || enter >= limit) return null;
+  if (face < 3) {
+    const normal: [number, number, number] = [0, 0, 0];
+    normal[face] = -Math.sign(d[face]!);
+    return { enter, leave, normal };
+  }
+  const x = o[0] + d[0] * enter - (s.min[0] + s.max[0]) / 2;
+  const z = o[2] + d[2] * enter - (s.min[2] + s.max[2]) / 2;
+  const length = Math.hypot(x, z);
+  return { enter, leave, normal: [x / length, 0, z / length] };
 }

@@ -1,13 +1,23 @@
 import { Server } from '@colyseus/core';
 import { Client, type Room } from '@colyseus/sdk';
 import { WebSocketTransport } from '@colyseus/ws-transport';
-import { BUTTON, heldGun, OUTLAW_RULES, type Actor, unpackActor } from '@dead-noon/game-core';
+import {
+  BUTTON,
+  defaultSettings,
+  GUNS,
+  heldGun,
+  OUTLAW_RULES,
+  type Actor,
+  unpackActor,
+} from '@dead-noon/game-core';
 import {
   EVENT,
+  KICKED,
   OUTLAW_BOT,
   OUTLAW_CHARACTER,
   OUTLAW_GUN,
   OUTLAW_INPUT,
+  OUTLAW_KICK,
   OUTLAW_READY,
   OUTLAW_SELF,
   OUTLAW_SETTINGS,
@@ -130,7 +140,7 @@ describe('outlaw room', () => {
     const [a] = (await match()) as [Outlaw];
     const json = JSON.stringify((a.room.state as unknown as { toJSON(): object }).toJSON());
     expect(json).not.toMatch(/health|rounds\d|dynamite|reserve|stamina|bandages/);
-    expect(a.self).toMatchObject({ health: 100, rounds1: 60 });
+    expect(a.self).toMatchObject({ health: 100, rounds1: GUNS.revolver.capacity });
   }, 15_000);
 
   it('decides an elimination and respawns the victim', async () => {
@@ -193,8 +203,31 @@ describe('outlaw room', () => {
     expect(await listRooms()).toMatchObject([{ kind: 'outlaw', title: 'Cheia', players: 8, open: false }]);
   }, 15_000);
 
+  it('has the places that the host decides, and never fewer than the people in it', async () => {
+    const settings = { ...defaultSettings(), players: 2, size: 'small' };
+    const a = await Outlaw.create({ title: 'Dupla', outlaw: settings });
+    await Outlaw.join(a.room.roomId);
+    await expect(Outlaw.join(a.room.roomId, 'Tarde')).rejects.toThrow();
+    expect(await listRooms()).toMatchObject([{ players: 2, capacity: 2, open: false }]);
+    a.room.send(OUTLAW_SETTINGS, { ...settings, players: 16, size: 'large' });
+    await expect.poll(async () => (await listRooms())[0]).toMatchObject({ capacity: 16, open: true });
+    await Outlaw.join(a.room.roomId, 'Agora');
+    a.room.send(OUTLAW_SETTINGS, settings);
+    a.room.send(OUTLAW_SETTINGS, { ...settings, players: 5 });
+    a.room.send(OUTLAW_SETTINGS, { ...settings, players: 4 });
+    await expect.poll(async () => (await listRooms())[0]).toMatchObject({ players: 3, capacity: 4 });
+  }, 15_000);
+
   it('plays what the host chose, and nobody else can change it', async () => {
-    const settings = { mode: 'tdm', map: 'boothill', rounds: 3, killLimit: 10, minutes: 4 };
+    const settings = {
+      mode: 'tdm',
+      map: 'boothill',
+      size: 'large',
+      players: 12,
+      rounds: 3,
+      pointLimit: 10,
+      minutes: 4,
+    };
     const a = await Outlaw.create({ title: 'Gangues', outlaw: settings });
     const b = await Outlaw.join(a.room.roomId);
     await expect.poll(() => a.state.players?.length).toBe(2);
@@ -205,10 +238,10 @@ describe('outlaw room', () => {
     await expect.poll(() => seen().players.map((p) => p.team)).toEqual([1, 1]);
     b.room.send(OUTLAW_SETTINGS, { ...settings, map: 'redmesa' });
     a.room.send(OUTLAW_SETTINGS, { ...settings, rounds: 2 });
-    a.room.send(OUTLAW_SETTINGS, { ...settings, killLimit: 25 });
-    await expect.poll(() => seen().settings.killLimit).toBe(25);
-    expect(seen().settings).toEqual({ ...settings, killLimit: 25 });
-    expect((await listRooms())[0]!.outlaw!.killLimit).toBe(25);
+    a.room.send(OUTLAW_SETTINGS, { ...settings, pointLimit: 25 });
+    await expect.poll(() => seen().settings.pointLimit).toBe(25);
+    expect(seen().settings).toEqual({ ...settings, pointLimit: 25 });
+    expect((await listRooms())[0]!.outlaw!.pointLimit).toBe(25);
   }, 15_000);
 
   it('fills the town with bots that only the host can call', async () => {
@@ -220,8 +253,8 @@ describe('outlaw room', () => {
     a.room.send(OUTLAW_BOT, { level: 'hard' });
     const bots = () => [...a.state.players].filter((p) => p.bot);
     await expect.poll(() => bots().map((p) => p.bot)).toEqual(['easy', 'hard']);
-    a.room.send(OUTLAW_BOT, { remove: b.id });
-    a.room.send(OUTLAW_BOT, { remove: bots()[0]!.id });
+    b.room.send(OUTLAW_KICK, { id: bots()[0]!.id });
+    a.room.send(OUTLAW_KICK, { id: bots()[0]!.id });
     await expect.poll(() => bots().map((p) => p.bot)).toEqual(['hard']);
     expect([...a.state.players]).toHaveLength(3);
     // Bots do not keep people waiting.
@@ -230,7 +263,34 @@ describe('outlaw room', () => {
     a.room.send(OUTLAW_GUN, { gun: 'cannon' });
     a.room.send(OUTLAW_GUN, { gun: 'shotgun' });
     await expect.poll(() => a.self && heldGun(a.self).id).toBe('shotgun');
-    expect(a.public.loadout).toBe('shotgun');
+    // The public state travels apart from the private one.
+    await expect.poll(() => a.public.loadout).toBe('shotgun');
+  });
+
+  it('lets the host, and nobody else, send a player away', async () => {
+    const a = await Outlaw.create();
+    const b = await Outlaw.join(a.room.roomId);
+    const c = await Outlaw.join(a.room.roomId);
+    const closed = new Promise<number>((resolve) => b.room.onLeave((code) => resolve(code)));
+    c.room.send(OUTLAW_KICK, { id: b.id });
+    a.room.send(OUTLAW_KICK, { id: a.id });
+    await sleep(150);
+    expect([...a.state.players]).toHaveLength(3);
+    const token = b.room.reconnectionToken;
+    a.room.send(OUTLAW_KICK, { id: b.id });
+    expect(await closed).toBe(KICKED);
+    await expect.poll(() => [...a.state.players].map((p) => p.id)).toEqual([a.id, c.id]);
+    await expect(client().reconnect(token)).rejects.toBeDefined();
+  });
+
+  it('takes the seat of who had lost the connection when the host sends them away', async () => {
+    const a = await Outlaw.create();
+    const b = await Outlaw.join(a.room.roomId);
+    b.room.reconnection.enabled = false;
+    b.room.connection.close();
+    await expect.poll(() => [...a.state.players].some((p) => !p.connected)).toBe(true);
+    a.room.send(OUTLAW_KICK, { id: b.id });
+    await expect.poll(() => [...a.state.players].map((p) => p.id)).toEqual([a.id]);
   });
 
   it('shows a thrown stick of dynamite to everyone until it blows', async () => {

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-play/
+dist-test/
 .turbo/
 test-results/
 playwright-report/

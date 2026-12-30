@@ -1,16 +1,17 @@
 import { DEFAULT_COSMETICS } from '@dead-noon/game-core';
-import type { GunId, WeaponId } from '@dead-noon/shared-types';
+import type { HeldId, WeaponId } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { Character, type CharacterLook } from '../characters/Character.ts';
-import { Gun } from '../outlaw/guns.ts';
+import { Blade } from '../outlaw/blades.ts';
+import { heldModel } from '../outlaw/guns.ts';
 import { Revolver } from '../weapons/buildRevolver.ts';
 
 /** What a thumbnail shows. */
 export type Portrait =
   | { kind: 'bust' | 'head' | 'outfit'; look: CharacterLook }
   | { kind: 'gun'; weapon: WeaponId; finish: string }
-  /** Any gun of the Outlaw mode, all at the same scale. */
-  | { kind: 'arm'; gun: GunId };
+  /** Any gun or blade of the Outlaw mode, all at the same scale. */
+  | { kind: 'arm'; gun: HeldId };
 
 /** Height of the centre and height covered, in metres. */
 const FRAMES = {
@@ -75,9 +76,18 @@ export class Portraits {
     let subject: THREE.Object3D;
     if (portrait.kind === 'gun' || portrait.kind === 'arm') {
       const gun =
-        portrait.kind === 'gun' ? new Revolver(portrait.weapon, portrait.finish) : new Gun(portrait.gun);
+        portrait.kind === 'gun'
+          ? new Revolver(portrait.weapon, portrait.finish)
+          : heldModel(portrait.gun, 'default');
       // In profile, barrel to the right, centred on its own size.
       gun.rotation.set(0, Math.PI / 2, 0);
+      if (gun instanceof Blade) {
+        gun.rotation.set(0, Math.PI / 2, -Math.PI / 2, 'ZYX');
+        // The small ones would hardly be seen at the scale of a rifle.
+        gun.scale.setScalar(
+          { knife: 1.7, switchblade: 1.9, butterfly: 1.9, machete: 1.25, axe: 1.35 }[gun.model],
+        );
+      }
       gun.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(gun);
       gun.position.sub(box.getCenter(new THREE.Vector3()));

@@ -1,4 +1,4 @@
-import { OTHER_MODE, WRONG_PASSWORD } from '@dead-noon/protocol';
+import { KICKED, OTHER_MODE, WRONG_PASSWORD } from '@dead-noon/protocol';
 import { useNavigate } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import { OutlawHud } from '../components/OutlawHud.tsx';
@@ -11,7 +11,7 @@ export function OutlawPage({ code }: { code: string }) {
   const game = useGame();
   const navigate = useNavigate();
   const { ui, connection } = useOutlaw();
-  const [error, setError] = useState<'password' | 'closed' | null>(null);
+  const [error, setError] = useState<'password' | 'closed' | 'kicked' | null>(null);
   /** A new object for each attempt, so that trying the same password again still counts. */
   const [attempt, setAttempt] = useState<{ password?: string }>({});
 
@@ -27,7 +27,7 @@ export function OutlawPage({ code }: { code: string }) {
           return void navigate({ to: '/duelo/$code', params: { code }, replace: true });
         const locked = reason === WRONG_PASSWORD;
         if (!locked) console.error(e);
-        setError(locked ? 'password' : 'closed');
+        setError(locked ? 'password' : reason === KICKED ? 'kicked' : 'closed');
       },
     );
     return () => {
@@ -53,6 +53,8 @@ export function OutlawPage({ code }: { code: string }) {
       />
     );
   }
+  if (error === 'kicked' || connection === 'kicked')
+    return <Notice text="Você foi expulso desta sala." onLeave={leave} />;
   if (error) {
     return (
       <Notice

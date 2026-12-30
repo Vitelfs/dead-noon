@@ -15,8 +15,8 @@ export interface Scenery {
   rock: [string, string];
   grass: number;
   fence: 'fence' | 'bars';
-  /** Hills and the like, on the horizon. */
-  far(b: GeometryBuilder): void;
+  /** Hills and the like, on the horizon, that far away from where they usually are. */
+  far(b: GeometryBuilder, extra: number): void;
   /** One of the things beyond the fence. */
   scatter(b: GeometryBuilder, i: number, x: number, z: number, rnd: () => number): void;
 }
@@ -119,12 +119,12 @@ export const SCENERY: Record<OutlawMapId, Scenery> = {
     rock: ['#b9865c', '#96643f'],
     grass: 220,
     fence: 'fence',
-    far: (b) => {
+    far: (b, extra) => {
       let seed = 3;
       for (const side of [-1, 1]) {
         for (let i = 0; i < 8; i++) {
           const z = -98 + i * 28;
-          const distance = 50 + Math.abs(z) * 0.07 + (i % 3) * 5;
+          const distance = 50 + extra + Math.abs(z) * 0.07 + (i % 3) * 5;
           props.mesa(b, [side * distance, -2, z], 21 + (i % 3) * 3, 22 + ((i * 7) % 5) * 4, seed++);
         }
       }

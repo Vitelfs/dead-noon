@@ -1,8 +1,9 @@
-import type { LootKind } from '@dead-noon/shared-types';
+import type { LootKind, MapSize } from '@dead-noon/shared-types';
 import {
   closeMap,
   emptyMap,
   GROUND,
+  narrow,
   type OutlawMap,
   Plan,
   putFence,
@@ -12,6 +13,7 @@ import {
   type Style,
   WALL,
 } from './plan.ts';
+import { putOutskirts, type Theme, WIDE } from './outskirts.ts';
 
 /**
  * Dustfall as a place to walk through: the main street runs along Z, with back lots behind both
@@ -655,18 +657,55 @@ function outdoors(map: OutlawMap): void {
   }
 }
 
-export function buildDustfall(): OutlawMap {
+const OUTSKIRTS: Theme = {
+  styles: [
+    wood('#a56b3a', '#e2cf9f'),
+    wood('#6c4e31', '#b89a6a'),
+    { ...wood('#b87b57', '#ead9b4'), brick: true },
+    wood('#8b4530', '#d8c39a'),
+    wood('#7f8a68', '#ddd0a8'),
+  ],
+  signs: [
+    'BOARDING HOUSE',
+    'CANTINA',
+    'FEED & SEED',
+    'WAGON WORKS',
+    'SMITHY',
+    'FARRIER',
+    'BARBER',
+    'DENTIST',
+  ],
+  clutter: ['wagon', 'hay', 'trough', 'hay', 'barrel'],
+};
+
+export function buildDustfall(size: MapSize): OutlawMap {
   const map = emptyMap('dustfall', 'Dustfall', { min: [-24, 0, -45], max: [24, 14, 45] }, { x: 0.4, z: -4 });
   saloon(map);
   hotel(map);
   store(map);
   stable(map);
   church(map);
-  sheriff(map);
+  if (size !== 'small') sheriff(map);
   bank(map);
   house(map, 'house-north', 14.6, '#7f8a68', '#ddd0a8');
   house(map, 'house-south', 25.6, '#a56b3a', '#e2cf9f');
   undertaker(map);
   outdoors(map);
+  if (size === 'small')
+    narrow(
+      map,
+      [-22.6, 0, -19],
+      [21.8, 14, 20],
+      [
+        [10, -17],
+        [0, 18.6],
+        [-19, -17.4],
+      ],
+    );
+  if (size === 'large') {
+    map.size = size;
+    map.bounds = { min: [-WIDE, 0, -45], max: [WIDE, 14, 45] };
+    putOutskirts(map, OUTSKIRTS);
+  }
   return closeMap(map);
 }

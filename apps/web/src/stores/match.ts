@@ -2,7 +2,7 @@ import type { MatchReward } from '@dead-noon/protocol';
 import type { CrowdMember, MatchSnapshot, PlayerSnapshot, WeaponState } from '@dead-noon/shared-types';
 import { create } from 'zustand';
 
-export type ConnectionStatus = 'connected' | 'reconnecting' | 'closed';
+export type ConnectionStatus = 'connected' | 'reconnecting' | 'closed' | 'kicked';
 
 export interface UiPlayer extends Omit<PlayerSnapshot, 'fighter' | 'lastSeq'> {
   health: number;

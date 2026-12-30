@@ -1,31 +1,56 @@
-import type { Door, Frame, Gable, Landmark, OutlawMap, Piece } from '@dead-noon/game-core';
+import {
+  type Door,
+  DOORS,
+  type Frame,
+  type Gable,
+  type Landmark,
+  type OutlawMap,
+  PANES,
+  type Piece,
+} from '@dead-noon/game-core';
 import type { Point } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { GeometryBuilder } from '../assets/GeometryBuilder.ts';
 import { paintedMaterial } from '../assets/materials.ts';
 import { Arena, createSign, sequence } from '../environment/Arena.ts';
-import { deadTree, grave } from '../environment/BootHill.ts';
 import * as props from '../environment/props.ts';
-import { furniture, isFurniture } from '../environment/furniture.ts';
-import { headframe, oreCart, rails, tent } from '../environment/SilverGulch.ts';
-import {
-  carWheels,
-  locomotive,
-  type Scenery,
-  SCENERY,
-  taken,
-  tomb,
-  windmill,
-  windmillWheel,
-} from './scenery.ts';
+import { headframe, rails } from '../environment/SilverGulch.ts';
+import { carWheels, locomotive, type Scenery, SCENERY, taken, windmill, windmillWheel } from './scenery.ts';
+import { drawObject } from './objects.ts';
 
 /** Side of the blocks in which the town is merged, so that what is behind the camera is skipped. */
 const BLOCK = 16;
 const BOARD = 0.26;
-const COATS = ['#7a4a2a', '#b99a77', '#4d3527', '#8d5b3a'];
 
 const GREY = new THREE.Color();
 const shade = (color: string, k: number) => new THREE.Color(color).multiplyScalar(k);
+
+const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
+
+/** A sheet of glass seen from close: hardly there, with the sky across it. */
+function streaks(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 128;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = 'rgba(190,220,226,0.2)';
+  c.fillRect(0, 0, 128, 128);
+  for (const [x, w, a] of [
+    [20, 16, 0.32],
+    [44, 6, 0.26],
+    [92, 22, 0.22],
+  ] as const) {
+    c.fillStyle = `rgba(255,255,255,${a})`;
+    c.beginPath();
+    c.moveTo(x + 30, 0);
+    c.lineTo(x + 30 + w, 0);
+    c.lineTo(x - 30 + w, 128);
+    c.lineTo(x - 30, 128);
+    c.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
 
 /** How far a door opens, in radians: almost against the wall. */
 const OPEN = 1.72;
@@ -57,14 +82,22 @@ export class Town extends Arena {
   #leaves: Leaf[] = [];
   #batwings: { pivot: THREE.Group; frame: Frame; side: number; angle: number; velocity: number }[] = [];
   #rnd = sequence(311);
+  /** Where the corners of each object that can break are, inside the mesh of its block. */
+  #breakable = new Map<number, { block: GeometryBuilder; from: number; to: number }>();
+  #standing = new Map<number, { position: THREE.BufferAttribute; from: number; shape: Float32Array }>();
+  #broken = new Set<number>();
+  #glass: { whole: THREE.InstancedMesh; shards: THREE.InstancedMesh; matrices: THREE.Matrix4[] } | null =
+    null;
 
   constructor(private readonly map: OutlawMap) {
-    super(SCENERY[map.id].palette);
+    super(SCENERY[map.id].palette, Math.max(0, map.bounds.max[0] - 24));
     this.arenaId = map.id;
     this.#scenery = SCENERY[map.id];
     const shadow = this.sun.shadow.camera;
     [shadow.left, shadow.right, shadow.top, shadow.bottom] = [-52, 52, 36, -36];
     shadow.updateProjectionMatrix();
+    this.#toSun = this.sun.position.clone();
+    this.#sunAxes = new THREE.Matrix4().lookAt(this.sun.position, this.sun.target.position, this.up);
 
     this.#placeLamps();
     for (const piece of map.pieces) this.#piece(piece);
@@ -73,7 +106,13 @@ export class Town extends Arena {
     for (const l of map.ladders) this.#ladder(l.min, l.max);
     this.#furnish();
     this.#surroundings();
-    for (const b of this.#blocks.values()) this.addPainted(b, true);
+    const meshes = new Map([...this.#blocks.values()].map((b) => [b, this.addPainted(b, true)]));
+    for (const [id, { block, from, to }] of this.#breakable) {
+      const position = meshes.get(block)!.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const shape = (position.array as Float32Array).slice(from * 3, to * 3);
+      this.#standing.set(id, { position, from, shape });
+    }
+    this.#breakable.clear();
     this.#blocks.clear();
     for (const s of map.signs) {
       const matrix = new THREE.Matrix4()
@@ -83,15 +122,36 @@ export class Town extends Arena {
       this.add(createSign({ text: s.text, width, height: 0.75, board: s.board, ink: '#f2e4c3', matrix }));
     }
     for (const door of map.doors) this.#leaf(door);
+    this.#glaze();
 
     const far = new GeometryBuilder();
-    this.#scenery.far(far);
+    this.#scenery.far(far, this.#extra);
     this.addPainted(far, false);
     this.#grass();
     this.own();
   }
 
   // ---------------------------------------------------------------- light
+
+  /** Metres that the town grew on each side. */
+  get #extra(): number {
+    return Math.max(0, this.map.bounds.max[0] - 24);
+  }
+
+  #toSun: THREE.Vector3;
+  #sunAxes: THREE.Matrix4;
+  /**
+   * The shadows of a large town do not fit in one picture, so it goes along with whoever looks. It
+   * moves in whole texels, or the edges of the shadows would crawl.
+   */
+  followShadows(x: number, z: number): void {
+    if (this.map.size !== 'large') return;
+    const texel = 104 / Math.max(1, this.sun.shadow.mapSize.x);
+    const at = new THREE.Vector3(x, 0, z).applyMatrix4(this.#sunAxes.clone().invert());
+    at.set(Math.round(at.x / texel) * texel, Math.round(at.y / texel) * texel, at.z);
+    this.sun.target.position.copy(at.applyMatrix4(this.#sunAxes));
+    this.sun.position.copy(this.sun.target.position).add(this.#toSun);
+  }
 
   /** Rooms are darker than the street and warm around their lamps. All of it is baked. */
   #light = (p: THREE.Vector3, normal: THREE.Vector3, color: THREE.Color) => {
@@ -373,10 +433,9 @@ export class Town extends Arena {
     b.box(w + 0.24, 0.14, depth + 0.04, f.color, { at: [0, h + 0.03, 0] });
     if (f.kind === 'window') {
       b.box(w + 0.2, 0.07, depth + 0.14, f.color, { at: [0, 0, 0] });
-      // The sash is pushed up, which is why people fit through.
-      for (const y of [h - 0.06, h - 0.36]) b.box(w - 0.1, 0.05, 0.05, f.color, { at: [0, y, 0.03] });
-      for (const s of [-1, 0, 1])
-        b.box(0.04, 0.34, 0.04, f.color, { at: [s * (w / 2 - 0.08), h - 0.21, 0.03] });
+      // The upper sash has bars. The rest is one sheet of glass, which people jump through.
+      for (const y of [h - 0.06, h - 0.36]) b.box(w - 0.1, 0.05, 0.05, f.color, { at: [0, y, 0] });
+      for (const s of [-1, 0, 1]) b.box(0.04, 0.34, 0.04, f.color, { at: [s * (w / 2 - 0.08), h - 0.21, 0] });
       if (f.outside) {
         const side = f.axis === 'x' ? f.outside : f.outside;
         for (const s of [-1, 1]) {
@@ -447,74 +506,99 @@ export class Town extends Arena {
   }
 
   #furnish(): void {
-    for (const [i, { kind, at, turn, scale }] of this.map.props.entries()) {
-      const b = this.#at(at[0], at[2]);
-      if (isFurniture(kind)) {
-        b.transform.makeRotationY((turn * Math.PI) / 180).setPosition(...at);
-        furniture[kind](b, i);
-        b.transform.identity();
-        continue;
-      }
-      switch (kind) {
-        case 'barrel':
-          props.barrel(b, at, i * 37, scale);
-          break;
-        case 'crate':
-          props.crate(b, at, turn, scale);
-          break;
-        case 'hay':
-          props.hay(b, at, turn, scale);
-          break;
-        case 'hitching':
-          props.hitchingPost(b, at, turn);
-          break;
-        case 'wagon':
-          props.wagon(b, at, turn, i % 2 === 0);
-          break;
-        case 'cactus':
-          props.saguaro(b, at, i * 40, scale);
-          break;
-        case 'rock':
-          props.rock(b, [at[0], at[1] + 0.1, at[2]], scale, i * 50, this.#scenery.rock);
-          break;
-        case 'pole':
-          props.telegraphPole(b, at);
-          break;
-        case 'horse':
-          props.horse(b, at, turn, COATS[i % COATS.length]!, '#23160f');
-          break;
-        case 'lantern':
-          props.lantern(b, at);
-          break;
-        case 'grave':
-          b.transform.identity();
-          grave(b, at[0], at[2], (i % 3) * 4 - 4, i, ((i * 7) % 9) - 4);
-          break;
-        case 'tomb':
-          tomb(b, at, turn);
-          break;
-        case 'deadtree':
-          deadTree(b, at[0], at[2], 7 + i * 6, 1.35);
-          break;
-        case 'boulder':
-          props.rock(b, [at[0], at[1] + 0.3, at[2]], 2.1 * scale, i * 50, this.#scenery.rock);
-          break;
-        case 'cart':
-          b.transform.makeRotationY((turn * Math.PI) / 180).setPosition(...at);
-          oreCart(b);
-          b.transform.identity();
-          break;
-        case 'tent':
-          tent(b, at[0], at[2], turn, i % 2 ? '#d8cbb0' : '#c9b894');
-          break;
-        case 'well':
-          props.well(b, at);
-          break;
-        default:
-          props[kind](b, at, turn);
-      }
+    const fragile = new Set(this.map.solids.map((s) => s.object));
+    for (const [i, prop] of this.map.props.entries()) {
+      const block = this.#at(prop.at[0], prop.at[2]);
+      const from = block.corners;
+      drawObject(block, prop, i, this.#scenery.rock);
+      if (fragile.has(i)) this.#breakable.set(i, { block, from, to: block.corners });
     }
     for (const [x, y, z] of this.#lamps) props.lantern(this.#at(x, z), [x, y, z]);
+  }
+
+  /** Shows exactly these objects as broken. They share a mesh, so one is hidden by folding it into a point. */
+  setBroken(ids: ReadonlySet<number>): void {
+    for (const leaf of this.#leaves) leaf.pivot.visible = !ids.has(DOORS + leaf.door.id);
+    if (this.#glass) {
+      const { whole, shards, matrices } = this.#glass;
+      for (const [i, matrix] of matrices.entries()) {
+        const gone = ids.has(PANES + i);
+        whole.setMatrixAt(i, gone ? NOWHERE : matrix);
+        shards.setMatrixAt(i, gone ? matrix : NOWHERE);
+      }
+      whole.instanceMatrix.needsUpdate = shards.instanceMatrix.needsUpdate = true;
+    }
+    for (const [id, { position, from, shape }] of this.#standing) {
+      const broken = ids.has(id);
+      if (broken === this.#broken.has(id)) continue;
+      if (broken) this.#broken.add(id);
+      else this.#broken.delete(id);
+      const array = position.array as Float32Array;
+      if (broken) array.fill(0, from * 3, from * 3 + shape.length);
+      else array.set(shape, from * 3);
+      position.addUpdateRange(from * 3, shape.length);
+      position.needsUpdate = true;
+    }
+  }
+
+  /** Every pane of the town in one draw, and another for the splinters that stay in the frames. */
+  #glaze(): void {
+    const { panes } = this.map;
+    if (!panes.length) return;
+    const splinters: number[] = [];
+    for (let i = 0; i < 22; i++) {
+      const [side, at, wide, high] = [
+        i % 4,
+        this.#rnd() - 0.5,
+        0.05 + this.#rnd() * 0.07,
+        0.05 + this.#rnd() * 0.17,
+      ];
+      const edge = side < 2 ? -0.5 : 0.5;
+      const inner = edge - Math.sign(edge) * high;
+      const points = [
+        [at - wide, edge],
+        [at + wide, edge],
+        [at + wide * (this.#rnd() - 0.5), inner],
+      ];
+      for (const [u, v] of points) splinters.push(...(side % 2 ? [u!, v!, 0] : [v!, u!, 0]));
+    }
+    const jagged = new THREE.BufferGeometry();
+    jagged.setAttribute('position', new THREE.Float32BufferAttribute(splinters, 3));
+    jagged.setAttribute(
+      'uv',
+      new THREE.Float32BufferAttribute(new Array((splinters.length / 3) * 2).fill(0.5), 2),
+    );
+    jagged.computeVertexNormals();
+    const glass = (map: THREE.Texture | null, opacity: number) =>
+      new THREE.MeshBasicMaterial({
+        color: '#dceff2',
+        map,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+    const whole = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, 1),
+      glass(streaks(), 0.85),
+      panes.length,
+    );
+    const shards = new THREE.InstancedMesh(jagged, glass(null, 0.5), panes.length);
+    const matrices = panes.map(({ at: [x, y, z], axis, width, height }) =>
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(x, y + height / 2, z),
+        new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), axis === 'x' ? 0 : Math.PI / 2),
+        new THREE.Vector3(width, height, 1),
+      ),
+    );
+    matrices.forEach((m, i) => {
+      whole.setMatrixAt(i, m);
+      shards.setMatrixAt(i, NOWHERE);
+    });
+    whole.computeBoundingSphere();
+    shards.boundingSphere = whole.boundingSphere!.clone();
+    this.#glass = { whole, shards, matrices };
+    this.add(whole, shards);
   }
 
   /** What can be seen but not reached. */
@@ -543,7 +627,8 @@ export class Town extends Arena {
     for (let i = 0; i < 40; i++) {
       const s = i % 2 ? 1 : -1;
       const z = -85 + this.#rnd() * 170;
-      const x = s * (Math.abs(z) > 48 ? this.#rnd() * 50 : 27 + this.#rnd() * 34);
+      const x =
+        s * (Math.abs(z) > 48 ? this.#rnd() * (50 + this.#extra) : 27 + this.#extra + this.#rnd() * 34);
       this.#scenery.scatter(b, i, x, z, this.#rnd);
     }
   }
@@ -567,14 +652,14 @@ export class Town extends Arena {
 
   /** Dry tufts where nobody walks, and never through a floor. */
   #grass(): void {
-    const count = this.#scenery.grass;
+    const count = Math.round(this.#scenery.grass * (1 + this.#extra / 46));
     const mesh = new THREE.InstancedMesh(props.grassGeometry(), paintedMaterial, count);
     const matrix = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     let placed = 0;
     for (let tries = 0; placed < count && tries < 4000; tries++) {
-      const x = (this.#rnd() - 0.5) * 92;
+      const x = (this.#rnd() - 0.5) * (92 + this.#extra * 2);
       const z = (this.#rnd() - 0.5) * 130;
       if (Math.abs(x) < 3.6 && Math.abs(z) < 46) continue;
       if (taken(this.map, x, z, 0.2)) continue;

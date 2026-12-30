@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 // Workspace packages are TypeScript source, so they are bundled; npm packages stay external.
 await build({
   entryPoints: ['src/main.ts'],
-  outfile: 'dist/main.js',
+  outfile: `${process.env.OUT_DIR ?? 'dist'}/main.js`,
   bundle: true,
   platform: 'node',
   format: 'esm',

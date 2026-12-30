@@ -37,6 +37,7 @@ test('two outlaws meet in the same town, use their guns and leave', async ({ bro
   const ana = await open(browser, 'Ana');
   await ana.getByRole('button', { name: 'Jogar' }).click();
   await ana.getByRole('button', { name: /Entrar numa cidade/ }).click();
+  await ana.getByRole('button', { name: 'Criar sala' }).click();
   await ana.getByLabel('Nome da sala').fill('Sem lei');
   await ana.getByRole('button', { name: 'Criar sala' }).click();
   const code = (await ana.getByTestId('room-code').textContent())!;
@@ -52,17 +53,31 @@ test('two outlaws meet in the same town, use their guns and leave', async ({ bro
   await expect(hud(ana, 'PLAYING')).toBeAttached();
   await expect(hud(bento, 'PLAYING')).toBeAttached();
   await expect(ana.getByTestId('health')).toHaveText('100');
-  await expect(ana.getByTestId('ammo')).toHaveText('60 / 60');
+  await expect(ana.getByTestId('ammo')).toHaveText('6 / 36');
+  await expect(ana.getByTestId('magazines')).toHaveText('6 pentes de reserva');
   await expect(ana.getByTestId('bandages')).toHaveText('Sem bandagens');
 
   // The first click takes the mouse; the next ones shoot.
   await ana.mouse.click(500, 300);
   await expect.poll(() => ana.evaluate(() => document.pointerLockElement !== null)).toBe(true);
-  await expect(ana.getByTestId('ammo')).toHaveText('60 / 60');
+  await expect(ana.getByTestId('ammo')).toHaveText('6 / 36');
   await ana.mouse.click(500, 300, { delay: 40 });
-  await expect(ana.getByTestId('ammo')).toHaveText('59 / 60');
+  await expect(ana.getByTestId('ammo')).toHaveText('5 / 36');
   await ana.keyboard.press('KeyR');
-  await expect(ana.getByTestId('ammo')).toHaveText('60 / 59');
+  await expect(ana.getByTestId('ammo')).toHaveText('6 / 35');
+
+  // The third weapon has no bullets, and cannot be dropped.
+  await ana.keyboard.press('Digit3');
+  await expect(ana.getByTestId('gun')).toHaveText('Faca');
+  await expect(ana.getByTestId('ammo')).toBeHidden();
+  // Looking at it does not get in the way of using it.
+  await ana.keyboard.press('KeyT');
+  await ana.waitForTimeout(900);
+  await ana.mouse.click(500, 300, { delay: 40 });
+  await ana.keyboard.press('KeyX');
+  await expect(ana.getByText('A arma branca fica com você')).toBeVisible();
+  await ana.keyboard.press('Digit2');
+  await expect(ana.getByTestId('ammo')).toHaveText('6 / 35');
 
   // The only gun stays in hand.
   await ana.keyboard.press('KeyX');
@@ -87,7 +102,7 @@ test('two outlaws meet in the same town, use their guns and leave', async ({ bro
 });
 
 test('one person plays against bots and picks the gun', async ({ browser }) => {
-  const ana = await open(browser, 'Ana', '/outlaw');
+  const ana = await open(browser, 'Ana', '/outlaw/nova-sala');
   await ana.getByRole('button', { name: 'Criar sala' }).click();
   await expect(ana.getByText('adicione um bot')).toBeVisible();
   const add = ana.getByRole('group', { name: 'Adicionar bot' });
@@ -102,14 +117,42 @@ test('one person plays against bots and picks the gun', async ({ browser }) => {
   await expect(ana.getByRole('button', { name: /^Tirar/ })).toHaveCount(1);
   await ana.getByRole('button', { name: 'Estou pronto' }).click();
   await expect(hud(ana, 'COUNTDOWN')).toBeAttached();
+  await expect(ana.getByTestId('gun-stats')).toContainText('até 7 m');
+  await ana.keyboard.press('Minus');
+  await expect(ana.getByTestId('places')).toContainText('Butterfly');
+  await ana.keyboard.press('Digit0');
+  await expect(ana.getByTestId('places')).toContainText('Machado');
   await ana.keyboard.press('Digit5');
+  await expect(ana.getByTestId('gun-stats')).toHaveAttribute('data-gun', 'rifle');
   await expect(ana.getByTestId('gun')).toHaveText('Rifle de alavanca');
   await expect(hud(ana, 'PLAYING')).toBeAttached();
-  await expect(ana.getByTestId('ammo')).toHaveText('60 / 60');
+  await expect(ana.getByTestId('ammo')).toHaveText('10 / 30');
+});
+
+test('the host sends a player away, and nothing is selected with the mouse', async ({ browser }) => {
+  const ana = await open(browser, 'Ana', '/outlaw/nova-sala');
+  await ana.getByRole('button', { name: 'Criar sala' }).click();
+  const code = (await ana.getByTestId('room-code').textContent())!;
+  const bento = await open(browser, 'Bento', `/outlaw/${code}`);
+  const row = ana.getByRole('list', { name: 'Pistoleiros na sala' });
+  await expect(row).toContainText('Bento');
+  await expect(bento.getByRole('button', { name: /^Expulsar/ })).toHaveCount(0);
+
+  const { x, y, height } = (await row.boundingBox())!;
+  await ana.mouse.move(x + 2, y + 4);
+  await ana.mouse.down();
+  await ana.mouse.move(x + 180, y + height - 60, { steps: 5 });
+  await ana.mouse.up();
+  expect(await ana.evaluate(() => getSelection()!.toString())).toBe('');
+
+  await ana.getByRole('button', { name: 'Expulsar Bento' }).click();
+  await ana.getByRole('button', { name: 'Confirmar: expulsar Bento' }).click();
+  await expect(bento.getByText('Você foi expulso desta sala.')).toBeVisible();
+  await expect(row).not.toContainText('Bento');
 });
 
 test('towns and duels have separate lists', async ({ browser }) => {
-  const ana = await open(browser, 'Ana', '/outlaw');
+  const ana = await open(browser, 'Ana', '/outlaw/nova-sala');
   await ana.getByLabel('Nome da sala').fill('Só no Outlaw');
   await ana.getByRole('button', { name: 'Criar sala' }).click();
   await expect(ana.getByTestId('room-code')).toBeVisible();
@@ -122,8 +165,11 @@ test('towns and duels have separate lists', async ({ browser }) => {
 });
 
 test('the host chooses map, mode and limits, and the gangs play with dynamite', async ({ browser }) => {
-  const ana = await open(browser, 'Ana', '/outlaw');
+  const ana = await open(browser, 'Ana', '/outlaw/nova-sala');
   await ana.getByRole('button', { name: 'Team Deathmatch' }).click();
+  // Every town shows its picture.
+  const picture = ana.getByTestId('map-redmesa');
+  await expect.poll(() => picture.evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(640);
   await ana.getByRole('button', { name: 'Red Mesa' }).click();
   await ana.getByRole('button', { name: 'Criar sala' }).click();
   await expect(ana.getByTestId('rules')).toContainText('Red Mesa');
@@ -136,10 +182,10 @@ test('the host chooses map, mode and limits, and the gangs play with dynamite', 
   // The host changes their mind, and everyone sees it.
   await ana.getByRole('button', { name: 'Mudar partida' }).click();
   await ana.getByRole('button', { name: 'Boot Hill' }).click();
-  await ana.getByRole('slider', { name: 'Eliminações por round' }).press('Home');
+  await ana.getByRole('slider', { name: 'Pontos por round' }).press('Home');
   await ana.getByRole('button', { name: 'Aplicar' }).click();
   await expect(bento.getByTestId('rules')).toContainText('Boot Hill');
-  await expect(bento.getByTestId('rules')).toContainText('Até 5 eliminações');
+  await expect(bento.getByTestId('rules')).toContainText('Até 5 pontos');
 
   // Both in one gang: there is nobody to fight.
   await bento.getByRole('button', { name: 'Ir para o Bando Vermelho' }).click();

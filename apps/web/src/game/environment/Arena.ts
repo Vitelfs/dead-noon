@@ -70,14 +70,15 @@ function groundTexture(): THREE.CanvasTexture {
   return texture;
 }
 
-function createGround(palette: ArenaPalette['ground']): THREE.Mesh {
+/** `extra` is how much further than usual it is flat, on both sides of the street. */
+function createGround(palette: ArenaPalette['ground'], extra: number): THREE.Mesh {
   // Denser near the street: vertices are pulled towards the centre.
   const g = new THREE.PlaneGeometry(2, 2, 150, 150);
   g.rotateX(-Math.PI / 2);
   deform(g, (p) => {
     p.x = Math.sign(p.x) * (Math.abs(p.x) * 26 + Math.abs(p.x) ** 5 * 260);
     p.z = Math.sign(p.z) * (Math.abs(p.z) * 60 + Math.abs(p.z) ** 5 * 230);
-    const outside = Math.max(0, Math.abs(p.x) - 24) + Math.max(0, Math.abs(p.z) - 46);
+    const outside = Math.max(0, Math.abs(p.x) - 24 - extra) + Math.max(0, Math.abs(p.z) - 46);
     p.y = noise(p.x, p.z) * 0.02 + Math.min(1, outside / 40) * (noise(p.x * 0.12, p.z * 0.12) + 0.4) * 3;
     // Wheel ruts, too shallow to hide feet.
     const rut = Math.min(Math.abs(Math.abs(p.x + Math.sin(p.z * 0.07) * 0.8) - 2.7), 0.4);
@@ -168,13 +169,16 @@ export abstract class Arena extends THREE.Group {
   #sky: THREE.Mesh;
   #owned: (THREE.BufferGeometry | THREE.Material | THREE.Texture)[] = [];
 
-  constructor(readonly palette: ArenaPalette) {
+  constructor(
+    readonly palette: ArenaPalette,
+    extra = 0,
+  ) {
     super();
     this.sun = new THREE.DirectionalLight(palette.sun.color, palette.sun.intensity);
     this.air = palette.air;
     this.fog = new THREE.Fog(palette.sky.horizon, palette.fog.near, palette.fog.far);
     this.#sky = createSky(palette.sky, palette.sun.direction);
-    this.add(this.#sky, createGround(palette.ground));
+    this.add(this.#sky, createGround(palette.ground, extra));
     this.#addLights();
   }
 

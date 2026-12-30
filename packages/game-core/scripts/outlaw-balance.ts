@@ -7,8 +7,11 @@ import {
   type BotLevel,
   GUN_IDS,
   type KillTool,
+  MELEE_IDS,
   OUTLAW_MAP_IDS,
+  type MapSize,
   type OutlawMapId,
+  type RoomSize,
 } from '@dead-noon/shared-types';
 import { defaultSettings, OUTLAW_DT, OutlawEngine } from '../src/outlaw/index.ts';
 
@@ -17,20 +20,28 @@ const MAPS = OUTLAW_MAP_IDS.filter((id) => !process.argv[3] || id === process.ar
 const LEVEL = BOT_LEVELS.find((l) => l === process.argv[4]);
 const MINUTES = 5;
 
+const CROWDS: [RoomSize, MapSize][] = [
+  [2, 'small'],
+  [4, 'small'],
+  [6, 'medium'],
+  [8, 'medium'],
+  [8, 'large'],
+  [16, 'large'],
+];
 const table: Record<string, string | number>[] = [];
-const cases = MAPS.flatMap((id) => [2, 4, 8].map((n) => [id, n] as [OutlawMapId, number]));
-for (const [mapId, count] of cases) {
+const cases = MAPS.flatMap((id) => CROWDS.map((c) => [id, ...c] as [OutlawMapId, RoomSize, MapSize]));
+for (const [mapId, count, size] of cases) {
   const kills: Partial<Record<KillTool, number>> = {};
   const levels: Record<BotLevel, number> = { easy: 0, medium: 0, hard: 0 };
-  const picked = { weapon: 0, ammo: 0, bandage: 0 };
-  let [total, dry, twins, alive, quick, spawnKills] = [0, 0, 0, 0, 0, 0];
+  const picked = { weapon: 0, ammo: 0, bandage: 0, dynamite: 0 };
+  let [total, dry, twins, alive, quick, spawnKills, crates, backs, wanted] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
   const started = performance.now();
   let ticks = 0;
   for (let m = 0; m < MATCHES; m++) {
     const engine = new OutlawEngine({
       seed: 100 * count + m,
-      settings: defaultSettings('ffa', mapId),
-      limits: { killLimit: 9999, timeLimitMs: MINUTES * 60_000 },
+      settings: { ...defaultSettings('ffa', mapId), size, players: count },
+      limits: { pointLimit: 9999, timeLimitMs: MINUTES * 60_000 },
     });
     for (let i = 0; i < count; i++) engine.addBot('', LEVEL ?? BOT_LEVELS[i % 3]!, 0);
     const born = new Map<string, number>();
@@ -50,7 +61,10 @@ for (const [mapId, count] of cases) {
       }
       for (const e of engine.drainEvents()) {
         if (e.type === 'PICKUP') picked[e.kind]++;
+        if (e.type === 'SUPPLY' && e.state === 'opened') crates++;
         if (e.type !== 'KILL') continue;
+        if (e.backstab) backs++;
+        if (e.bounty) wanted++;
         kills[e.gun] = (kills[e.gun] ?? 0) + 1;
         const killer = players.find((p) => p.id === e.killerId);
         if (killer?.bot && e.killerId !== e.victimId) levels[killer.bot]++;
@@ -66,6 +80,7 @@ for (const [mapId, count] of cases) {
   const share = (n: number, of: number) => Number(((100 * n) / Math.max(1, of)).toFixed(1));
   table.push({
     map: mapId,
+    size,
     players: count,
     'kills/min': perMinute(total),
     'easy/med/hard': Object.values(levels).join('/'),
@@ -75,8 +90,14 @@ for (const [mapId, count] of cases) {
     'dead <2.5s': spawnKills,
     'guns/min': perMinute(picked.weapon),
     'boxes/min': perMinute(picked.ammo),
+    'sticks/min': perMinute(picked.dynamite),
+    crates,
+    backstabs: backs,
+    bounties: wanted,
     'ms/tick': Number(((performance.now() - started) / ticks).toFixed(2)),
-    ...Object.fromEntries([...GUN_IDS, 'dynamite' as const].map((g) => [g, kills[g] ?? 0])),
+    ...Object.fromEntries(
+      [...GUN_IDS, ...MELEE_IDS, 'dynamite' as const, 'keg' as const].map((g) => [g, kills[g] ?? 0]),
+    ),
   });
 }
 console.table(table);

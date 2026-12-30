@@ -1,71 +1,6 @@
-import type { LootKind, OutlawMapId, Point, Surface } from '@dead-noon/shared-types';
+import type { LootKind, MapSize, OutlawMapId, Point, Surface } from '@dead-noon/shared-types';
+import { DOORS, OBJECTS, type ObjectConfig, type PropKind } from './objects.ts';
 import type { Ladder, Solid } from './world.ts';
-
-/** Furniture and street objects: size of the collider (width, height, depth) before turning. */
-export const PROPS = {
-  barrel: { size: [0.66, 0.92, 0.66], surface: 'wood', shots: true },
-  crate: { size: [0.98, 1, 0.98], surface: 'wood', shots: true },
-  hay: { size: [1.5, 0.8, 0.9], surface: 'hay', shots: true },
-  table: { size: [1.1, 0.8, 1.1], surface: 'wood', shots: true },
-  chair: { size: null, surface: 'wood', shots: false },
-  trough: { size: [2.05, 0.62, 0.72], surface: 'wood', shots: true },
-  hitching: { size: [2.9, 1.05, 0.16], surface: 'wood', shots: false },
-  wagon: { size: [2.1, 1.6, 3.5], surface: 'wood', shots: true },
-  bed: { size: [1.2, 0.6, 2.1], surface: 'wood', shots: true },
-  desk: { size: [1.8, 0.82, 0.85], surface: 'wood', shots: true },
-  shelf: { size: [2, 2.1, 0.45], surface: 'wood', shots: true },
-  piano: { size: [1.6, 1.3, 0.7], surface: 'wood', shots: true },
-  safe: { size: [1, 1.35, 0.85], surface: 'metal', shots: true },
-  stove: { size: [0.66, 1, 0.66], surface: 'metal', shots: true },
-  pew: { size: [2.5, 0.9, 0.5], surface: 'wood', shots: true },
-  cactus: { size: [0.6, 3.2, 0.6], surface: 'hay', shots: true },
-  rock: { size: [1.7, 1.15, 1.7], surface: 'stone', shots: true },
-  well: { size: [1.9, 1, 1.9], surface: 'stone', shots: true },
-  pole: { size: [0.26, 7, 0.26], surface: 'wood', shots: true },
-  outhouse: { size: [1.4, 2.5, 1.4], surface: 'wood', shots: true },
-  horse: { size: [0.7, 1.75, 2.1], surface: 'hay', shots: true },
-  coffin: { size: [0.8, 0.5, 2], surface: 'wood', shots: true },
-  grave: { size: [0.8, 1.05, 0.4], surface: 'stone', shots: true },
-  tomb: { size: [1.2, 0.95, 2.3], surface: 'stone', shots: true },
-  deadtree: { size: [0.62, 3.4, 0.62], surface: 'wood', shots: true },
-  boulder: { size: [3.6, 2.5, 3.6], surface: 'stone', shots: true },
-  cart: { size: [1.05, 1.05, 1.45], surface: 'metal', shots: true },
-  tent: { size: [2.6, 2, 3.5], surface: 'hay', shots: true },
-  lantern: { size: null, surface: 'metal', shots: false },
-  // Inside the houses. Whatever has no size can be walked through.
-  wardrobe: { size: [1.1, 2.05, 0.6], surface: 'wood', shots: true },
-  dresser: { size: [1.1, 0.9, 0.5], surface: 'wood', shots: true },
-  sofa: { size: [1.7, 0.85, 0.75], surface: 'hay', shots: true },
-  armchair: { size: [0.8, 0.9, 0.75], surface: 'hay', shots: true },
-  nightstand: { size: [0.45, 0.6, 0.4], surface: 'wood', shots: true },
-  bookcase: { size: [1.1, 2, 0.35], surface: 'wood', shots: true },
-  gunrack: { size: [1.5, 1.9, 0.35], surface: 'wood', shots: true },
-  bathtub: { size: [0.85, 0.62, 1.6], surface: 'metal', shots: true },
-  poker: { size: [1.3, 0.8, 1.3], surface: 'wood', shots: true },
-  sacks: { size: [0.9, 0.6, 0.7], surface: 'hay', shots: true },
-  cupboard: { size: [1.5, 2, 0.5], surface: 'wood', shots: true },
-  clock: { size: [0.5, 2, 0.35], surface: 'wood', shots: true },
-  anvil: { size: [0.7, 0.8, 0.5], surface: 'metal', shots: true },
-  chest: { size: [0.9, 0.6, 0.55], surface: 'wood', shots: true },
-  bunk: { size: [1.05, 1.8, 2.1], surface: 'wood', shots: true },
-  lectern: { size: [0.6, 1.15, 0.5], surface: 'wood', shots: true },
-  workbench: { size: [1.9, 0.9, 0.75], surface: 'wood', shots: true },
-  stool: { size: null, surface: 'wood', shots: false },
-  plant: { size: null, surface: 'hay', shots: false },
-  candles: { size: null, surface: 'metal', shots: false },
-  gold: { size: null, surface: 'metal', shots: false },
-  rug: { size: null, surface: 'hay', shots: false },
-  painting: { size: null, surface: 'wood', shots: false },
-  poster: { size: null, surface: 'wood', shots: false },
-  trophy: { size: null, surface: 'wood', shots: false },
-  wheel: { size: null, surface: 'wood', shots: false },
-  skull: { size: null, surface: 'wood', shots: false },
-  campfire: { size: null, surface: 'wood', shots: false },
-} as const satisfies Record<
-  string,
-  { size: readonly [number, number, number] | null; surface: Surface; shots: boolean }
->;
-export type PropKind = keyof typeof PROPS;
 
 export interface Prop {
   kind: PropKind;
@@ -143,6 +78,7 @@ export interface Landmark {
 
 export interface OutlawMap {
   id: OutlawMapId;
+  size: MapSize;
   name: string;
   solids: Solid[];
   ladders: Ladder[];
@@ -157,6 +93,8 @@ export interface OutlawMap {
   stage: { x: number; z: number };
   /** Roofed volumes, for light and sound. */
   rooms: { min: Point; max: Point }[];
+  /** Glass of the windows, in the order of their numbers from PANES on. */
+  panes: Frame[];
   loot: LootPoint[];
   spawns: Spawn[];
   bounds: { min: Point; max: Point };
@@ -214,6 +152,7 @@ export function emptyMap(
 ): OutlawMap {
   return {
     id,
+    size: 'medium',
     name,
     bounds,
     stage,
@@ -227,6 +166,7 @@ export function emptyMap(
     signs: [],
     gables: [],
     rooms: [],
+    panes: [],
     loot: [],
     spawns: [],
   };
@@ -349,6 +289,7 @@ export class Plan {
           surface: o.leaf === 'wood' ? 'wood' : 'metal',
           shots: o.leaf !== 'bars',
           door: id,
+          ...(o.leaf === 'wood' && { object: DOORS + id }),
         });
       }
     }
@@ -509,7 +450,7 @@ export class Plan {
 
   /** Furniture with its back to a wall of the building, or a picture that hangs from it at `y`. */
   against(kind: PropKind, side: 'front' | 'back' | 'left' | 'right', k: number, y: number): void {
-    const gap = WALL + (PROPS[kind].size?.[2] ?? 0.05) / 2 + 0.025;
+    const gap = WALL + (OBJECTS[kind].size?.[2] ?? 0.05) / 2 + 0.025;
     const half = this.width / 2;
     if (side === 'front') this.prop(kind, k, gap, y);
     else if (side === 'back') this.prop(kind, k, this.depth - gap, y, 180);
@@ -532,18 +473,44 @@ export class Plan {
 }
 
 export function putProp(map: OutlawMap, kind: PropKind, at: Point, turn = 0, scale = 1): void {
-  map.props.push({ kind, at, turn, scale });
-  const { size, surface, shots } = PROPS[kind];
-  if (!size) return;
-  const sideways = Math.abs(Math.round(turn / 90)) % 2 === 1;
-  const w = ((sideways ? size[2] : size[0]) * scale) / 2;
-  const d = ((sideways ? size[0] : size[2]) * scale) / 2;
-  map.solids.push({
-    min: [at[0] - w, at[1], at[2] - d],
-    max: [at[0] + w, at[1] + size[1] * scale, at[2] + d],
-    surface,
-    shots,
-  });
+  const id = map.props.push({ kind, at, turn, scale }) - 1;
+  const { size, material, shots = true, density, health, round, parts }: ObjectConfig = OBJECTS[kind];
+  if (!size && !parts) return;
+  const quarter = ((Math.round(turn / 90) % 4) + 4) % 4;
+  const place = (x: number, z: number) =>
+    (
+      [
+        [x, z],
+        [z, -x],
+        [-x, -z],
+        [-z, x],
+      ] as const
+    )[quarter]!;
+  const put = (min: Point, max: Point, more: Partial<Solid>) => {
+    const [a, b] = [place(min[0], min[2]), place(max[0], max[2])];
+    map.solids.push({
+      min: [
+        at[0] + Math.min(a[0], b[0]) * scale,
+        at[1] + min[1] * scale,
+        at[2] + Math.min(a[1], b[1]) * scale,
+      ],
+      max: [
+        at[0] + Math.max(a[0], b[0]) * scale,
+        at[1] + max[1] * scale,
+        at[2] + Math.max(a[1], b[1]) * scale,
+      ],
+      surface: material,
+      shots,
+      ...(density !== undefined && { density }),
+      ...(health !== undefined && { object: id }),
+      ...more,
+    });
+  };
+  if (size) {
+    const [w, h, d] = [size[0] / 2, size[1], size[2] / 2];
+    put([-w, 0, -d], [w, h, d], { ...(round && { round }), ...(parts && { shots: false }) });
+  }
+  for (const [min, max] of parts ?? []) put(min, max, { ghost: true });
 }
 
 export function putFence(
@@ -577,6 +544,25 @@ export function putTower(map: OutlawMap, tx: number, tz: number): void {
     surface: 'wood',
     shots: true,
   });
+}
+
+/**
+ * Leaves only the middle of a town to play in. The rest is still there to be seen, so that it does
+ * not look like less of a town, but nothing of it can be reached.
+ */
+export function narrow(
+  map: OutlawMap,
+  min: Point,
+  max: Point,
+  spawns: readonly (readonly [number, number])[],
+): void {
+  map.size = 'small';
+  map.bounds = { min, max };
+  const inside = ([x, , z]: Point, margin: number) =>
+    x > min[0] + margin && x < max[0] - margin && z > min[2] + margin && z < max[2] - margin;
+  map.loot = map.loot.filter((l) => inside(l.at, 1));
+  map.spawns = map.spawns.filter((s) => inside(s.at, 0.6));
+  for (const [x, z] of spawns) map.spawns.push({ at: [x, 0, z], yaw: Math.atan2(x, z) });
 }
 
 /** Invisible limits around the playable ground. */

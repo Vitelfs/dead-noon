@@ -3,7 +3,7 @@ import * as SliderPrimitive from '@radix-ui/react-slider';
 import * as SwitchPrimitive from '@radix-ui/react-switch';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { type ClassValue, clsx } from 'clsx';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { twMerge } from 'tailwind-merge';
 
 /** shadcn/ui components restyled for Dead Noon. Colours come from the theme tokens in the app. */
@@ -67,6 +67,117 @@ export function Switch({ className, ...props }: ComponentProps<typeof SwitchPrim
   );
 }
 
+/** Below this size nobody can read, so small screens scroll instead. */
+const SMALLEST = 0.5;
+
+/**
+ * Draws its content smaller when the window is too low for it, so that no page has to scroll.
+ * Content that grows with the width, like pictures, needs `keepWidth`.
+ */
+export function Fit({
+  className,
+  inner,
+  keepWidth = false,
+  children,
+  ...props
+}: ComponentProps<'div'> & { inner?: string; keepWidth?: boolean }) {
+  const outside = useRef<HTMLDivElement>(null);
+  const inside = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const [out, el] = [outside.current!, inside.current!];
+    const fit = () => {
+      const { clientWidth: width, clientHeight: height } = out;
+      if (!width || !height) return;
+      let k = 1;
+      for (; ; k -= 0.04) {
+        el.style.width = `${keepWidth ? width : width / k}px`;
+        el.style.minHeight = `${height / k}px`;
+        if (el.offsetHeight * k <= height + 1 || k <= SMALLEST) break;
+      }
+      el.style.transform = k < 1 ? `scale(${k})` : '';
+      out.style.overflowY = el.offsetHeight * k > height + 1 ? 'auto' : 'hidden';
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(out);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [keepWidth]);
+  return (
+    <div ref={outside} className={cn('absolute inset-0 overflow-hidden', className)} {...props}>
+      <div ref={inside} className={cn('origin-top-left', inner)}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** As many rows as there is room for, and buttons for the rest. Goes in a flex column. */
+export function Paged<T>({
+  items,
+  rowHeight,
+  head = 0,
+  children,
+}: {
+  items: readonly T[];
+  /** Pixels of a row, and of whatever comes before the first one. */
+  rowHeight: number;
+  head?: number;
+  children: (shown: readonly T[], first: number) => ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState(1);
+  const [page, setPage] = useState(0);
+  useLayoutEffect(() => {
+    const measure = () => setSize(Math.max(1, Math.floor((box.current!.clientHeight - head) / rowHeight)));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, [rowHeight, head]);
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  // Things may have left the list since the page was turned.
+  const now = Math.min(page, pages - 1);
+  return (
+    <>
+      <div ref={box} className="relative min-h-40 flex-1">
+        <div className="absolute inset-0 overflow-hidden">
+          {children(items.slice(now * size, (now + 1) * size), now * size)}
+        </div>
+      </div>
+      <div className={cn('mt-2 flex h-9 items-center gap-3', pages === 1 && 'invisible')}>
+        <Button className="px-3 py-0.5" disabled={now === 0} onClick={() => setPage(now - 1)}>
+          Anterior
+        </Button>
+        <span className="text-lg tabular-nums">
+          {now + 1} de {pages}
+        </span>
+        <Button className="px-3 py-0.5" disabled={now === pages - 1} onClick={() => setPage(now + 1)}>
+          Próxima
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** Same idea as `Fit`, for a window that is as tall as what it holds. */
+function shrink(el: HTMLElement | null): (() => void) | undefined {
+  if (!el) return;
+  const fit = () => {
+    const k = Math.max(SMALLEST, Math.min(1, (innerHeight * 0.95) / el.scrollHeight));
+    el.style.scale = String(k);
+    el.style.maxHeight = `${(innerHeight * 0.95) / k}px`;
+  };
+  fit();
+  const observer = new ResizeObserver(fit);
+  for (const child of el.children) observer.observe(child);
+  window.addEventListener('resize', fit);
+  return () => {
+    observer.disconnect();
+    window.removeEventListener('resize', fit);
+  };
+}
+
 export function Dialog({
   open,
   onOpenChange,
@@ -85,7 +196,8 @@ export function Dialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-ink/60" />
         <DialogPrimitive.Content
-          className="fixed top-1/2 left-1/2 z-50 max-h-[94dvh] w-[min(62rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto border border-bone/20 bg-ink/95 p-5 text-bone outline-none sm:px-8 sm:py-6"
+          ref={shrink}
+          className="fixed top-1/2 left-1/2 z-50 w-[min(62rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto border border-bone/20 bg-ink/95 p-5 text-bone outline-none sm:px-8 sm:py-6"
           {...(description ? {} : { 'aria-describedby': undefined })}
         >
           <DialogPrimitive.Title className="font-display text-3xl">{title}</DialogPrimitive.Title>
@@ -94,7 +206,7 @@ export function Dialog({
               {description}
             </DialogPrimitive.Description>
           )}
-          {children}
+          <div>{children}</div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

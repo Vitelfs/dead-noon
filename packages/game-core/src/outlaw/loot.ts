@@ -12,7 +12,7 @@ import { GUNS } from './guns.ts';
 import type { LootPoint } from './plan.ts';
 import type { OutlawRules } from './rules.ts';
 
-const KINDS = ['weapon', 'ammo', 'bandage'] as const satisfies readonly LootKind[];
+const KINDS = ['weapon', 'ammo', 'bandage', 'dynamite'] as const satisfies readonly LootKind[];
 
 interface Item extends LootItem {
   /** Point where it was generated, or -1 when a player dropped it. */
@@ -35,7 +35,7 @@ export interface LootDemand {
 export class LootSystem {
   readonly items: Item[] = [];
   #pending: { kind: LootKind; at: number }[] = [];
-  #lastPoint: Record<LootKind, number> = { weapon: -1, ammo: -1, bandage: -1 };
+  #lastPoint: Record<LootKind, number> = { weapon: -1, ammo: -1, bandage: -1, dynamite: -1 };
   #nextId = 1;
 
   constructor(
@@ -46,8 +46,9 @@ export class LootSystem {
 
   /** How many items of a kind may lie on the ground with that many players. */
   limit(kind: LootKind, players: number): number {
-    const { [kind]: budget, reference } = this.rules.loot;
-    return Math.max(budget.min, Math.round((budget.max * Math.min(players, reference)) / reference));
+    const { [kind]: budget, reference, most } = this.rules.loot;
+    if (isSteady(this.rules, kind)) return budget.max;
+    return Math.max(budget.min, Math.round((budget.max * Math.min(players, most)) / reference));
   }
 
   count(kind: LootKind): number {
@@ -60,6 +61,7 @@ export class LootSystem {
     this.items.length = 0;
     this.#pending = [];
     for (const kind of KINDS) {
+      if (isSteady(this.rules, kind)) continue;
       for (let n = this.limit(kind, demand.players); n > 0; n--) this.#generate(kind, demand);
     }
   }
@@ -77,6 +79,7 @@ export class LootSystem {
       const limit = this.limit(kind, demand.players);
       const waiting = this.#pending.filter((p) => p.kind === kind);
       let missing = limit - this.count(kind) - waiting.length;
+      if (isSteady(this.rules, kind)) missing = Math.min(missing, 1 - waiting.length);
       for (; missing > 0; missing--) this.#schedule(kind, now);
       // Dropped guns and players who left also count, so the queue may have to shrink.
       for (; missing < 0 && waiting.length; missing++) {
@@ -118,7 +121,7 @@ export class LootSystem {
   }
 
   #pickType(kind: LootKind, { held, players }: LootDemand): string | null {
-    if (kind === 'bandage') return '';
+    if (kind === 'bandage' || kind === 'dynamite') return '';
     if (kind === 'ammo') {
       // Boxes follow the guns in play: nobody needs shells when there is no shotgun around.
       return this.#weighted(AMMO_TYPES, (type) =>
@@ -146,7 +149,8 @@ export class LootSystem {
     const near = (p: Point, q: Point, d: number) =>
       Math.hypot(p[0] - q[0], (p[1] - q[1]) * 2, p[2] - q[2]) < d;
     const free = this.points.flatMap(({ at, region, kinds }, i) => {
-      if (!kinds.includes(kind) || i === this.#lastPoint[kind]) return [];
+      // Dynamite turns up wherever there may be ammunition.
+      if (!kinds.includes(kind === 'dynamite' ? 'ammo' : kind) || i === this.#lastPoint[kind]) return [];
       if (this.items.some((x) => x.point === i || near([x.x, x.y, x.z], at, itemDistance))) return [];
       const inRegion = this.items.filter((x) => x.point >= 0 && this.points[x.point]!.region === region);
       if (inRegion.length >= perRegion || inRegion.some((x) => x.kind === kind)) return [];
@@ -157,7 +161,7 @@ export class LootSystem {
 
   /** A gun changes from a player to the ground. The oldest abandoned one goes when there are too many. */
   drop(gun: GunId, rounds: number, at: Point, now: number): void {
-    const dropped = this.items.filter((i) => i.dropped);
+    const dropped = this.items.filter((i) => i.dropped && i.kind === 'weapon');
     if (dropped.length >= this.rules.loot.maxDropped) {
       this.items.splice(this.items.indexOf(dropped[0]!), 1);
     }
@@ -174,8 +178,26 @@ export class LootSystem {
     });
   }
 
+  /** What comes out of a supply crate. It stays for as long as an abandoned gun. */
+  leave(kind: LootKind, type: string, amount: number, at: Point, now: number): void {
+    const [x, y, z] = at;
+    const expiresAt = now + this.rules.loot.droppedMs;
+    this.#add({ kind, type, x, y, z, amount, dropped: true, point: -1, expiresAt });
+  }
+
+  /** What lay on something that is gone falls to the floor. Items never move, so it becomes a new one. */
+  fall(resting: (i: LootItem) => boolean, floor: (i: LootItem) => number): void {
+    for (const item of this.items.filter(resting)) {
+      this.remove(item.id);
+      this.#add({ ...item, y: floor(item) });
+    }
+  }
+
   remove(id: number): void {
     const i = this.items.findIndex((x) => x.id === id);
     if (i >= 0) this.items.splice(i, 1);
   }
 }
+
+/** Comes one at a time instead of filling the town. */
+const isSteady = (rules: OutlawRules, kind: LootKind) => 'steady' in rules.loot[kind];

@@ -121,3 +121,17 @@ export function closeHands(bones: Bones, right: number, left: number): void {
   bones('fingersL').rotation.set(0, 0, -left * D);
   bones('tipsL').rotation.set(0, 0, -left * 1.1 * D);
 }
+
+/**
+ * Left hand that pushes something in front: fingers up and a little inwards, palm away from the body.
+ * `ahead` is the direction of the front along Z. The hand hangs along -Y, with its back on +X.
+ */
+export function openHand(ahead: 1 | -1): THREE.Quaternion {
+  const fingers = new THREE.Vector3(-0.22 * ahead, 1, 0.12 * ahead).normalize();
+  const back = new THREE.Vector3(0, 0, -ahead);
+  const y = fingers.clone().negate();
+  const x = back.addScaledVector(y, -back.dot(y)).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(
+    new THREE.Matrix4().makeBasis(x, y, new THREE.Vector3().crossVectors(x, y)),
+  );
+}

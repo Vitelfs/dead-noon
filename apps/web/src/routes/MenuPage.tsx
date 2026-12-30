@@ -1,5 +1,5 @@
 import type { BotDifficulty } from '@dead-noon/shared-types';
-import { Button, cn } from '@dead-noon/ui';
+import { Button, cn, Fit } from '@dead-noon/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { type ComponentProps, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -63,8 +63,8 @@ export function MenuPage() {
   if (customizing) return <Wardrobe account={account ?? null} onBack={() => setCustomizing(false)} />;
 
   return (
-    <div className="absolute inset-0 overflow-y-auto bg-linear-to-r from-ink/75 via-ink/20 to-transparent to-65%">
-      <div className="flex min-h-full flex-col justify-center gap-[clamp(0.75rem,4dvh,2.25rem)] px-6 py-1 sm:pl-14">
+    <Fit className="bg-linear-to-r from-ink/75 via-ink/20 to-transparent to-65%" inner="flex flex-col">
+      <div className="flex flex-1 flex-col justify-center gap-[clamp(0.75rem,4dvh,2.25rem)] px-6 py-1 sm:pl-14">
         <Logo />
         <nav className="flex flex-col items-start gap-1.5">
           <MenuItem aria-expanded={section === 'play'} onClick={() => toggle('play')}>
@@ -149,6 +149,6 @@ export function MenuPage() {
           <MenuItem onClick={() => game.openSettings(true)}>Configurações</MenuItem>
         </nav>
       </div>
-    </div>
+    </Fit>
   );
 }

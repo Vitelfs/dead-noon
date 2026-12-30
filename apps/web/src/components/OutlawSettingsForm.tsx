@@ -103,27 +103,7 @@ function CrosshairForm({ look, onChange }: { look: Crosshair; onChange: (look: C
 export function OutlawSettingsForm() {
   const { settings, setSettings } = usePreferences();
   const { outlaw } = settings;
-  const [binding, setBinding] = useState<OutlawAction | null>(null);
   const set = (change: Partial<OutlawSettings>) => setSettings({ outlaw: { ...outlaw, ...change } });
-
-  useEffect(() => {
-    if (!binding) return;
-    const listen = (e: KeyboardEvent) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.code !== 'Escape') {
-        const keys = { ...outlaw.keys };
-        // Two actions never share a key: the previous owner takes the old one.
-        const owner = OUTLAW_ACTIONS.find(([a]) => keys[a] === e.code)?.[0];
-        if (owner) keys[owner] = keys[binding];
-        keys[binding] = e.code;
-        setSettings({ outlaw: { ...outlaw, keys } });
-      }
-      setBinding(null);
-    };
-    window.addEventListener('keydown', listen, true);
-    return () => window.removeEventListener('keydown', listen, true);
-  }, [binding, outlaw, setSettings]);
 
   const amount = (key: 'weaponMotion' | 'headBob' | 'shake', label: string) => (
     <Row label={label} value={`${Math.round(outlaw[key] * 100)}`}>
@@ -149,6 +129,8 @@ export function OutlawSettingsForm() {
     <div className="gap-x-12 landscape:grid landscape:grid-cols-2" data-testid="outlaw-settings">
       <div>
         <CrosshairForm look={outlaw.crosshair} onChange={(crosshair) => set({ crosshair })} />
+      </div>
+      <div>
         <Heading>Mira e câmera</Heading>
         <Row label="Sensibilidade" value={settings.sensitivity.toFixed(2)}>
           <Slider
@@ -179,24 +161,52 @@ export function OutlawSettingsForm() {
         {toggle('hitFeedback', 'Confirmar acertos')}
         {toggle('damageDirection', 'Mostrar de onde vem o tiro')}
       </div>
-      <div>
-        <Heading>Teclas</Heading>
-        <div className="max-h-[52dvh] overflow-y-auto pr-2">
-          {OUTLAW_ACTIONS.map(([action, label]) => (
-            <Row key={action} label={label}>
-              <Button className="min-w-28 py-1" onClick={() => setBinding(action)}>
-                {binding === action ? 'Pressione…' : keyName(outlaw.keys[action])}
-              </Button>
-            </Row>
-          ))}
-        </div>
-        <p className="mt-2 text-base text-bone/75">
-          C também agacha.{' '}
-          {canCaptureKeys()
-            ? 'Em tela cheia, Ctrl+W e outros atalhos ficam com o jogo. Esc sai.'
-            : 'Este navegador não deixa o jogo segurar Ctrl+W: ele só pede confirmação antes de fechar.'}
-        </p>
+    </div>
+  );
+}
+
+export function OutlawKeys() {
+  const { settings, setSettings } = usePreferences();
+  const { outlaw } = settings;
+  const [binding, setBinding] = useState<OutlawAction | null>(null);
+
+  useEffect(() => {
+    if (!binding) return;
+    const listen = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code !== 'Escape') {
+        const keys = { ...outlaw.keys };
+        // Two actions never share a key: the previous owner takes the old one.
+        const owner = OUTLAW_ACTIONS.find(([a]) => keys[a] === e.code)?.[0];
+        if (owner) keys[owner] = keys[binding];
+        keys[binding] = e.code;
+        setSettings({ outlaw: { ...outlaw, keys } });
+      }
+      setBinding(null);
+    };
+    window.addEventListener('keydown', listen, true);
+    return () => window.removeEventListener('keydown', listen, true);
+  }, [binding, outlaw, setSettings]);
+
+  return (
+    <div data-testid="outlaw-keys">
+      <Heading>Teclas</Heading>
+      <div className="gap-x-12 landscape:columns-2">
+        {OUTLAW_ACTIONS.map(([action, label]) => (
+          <Row key={action} label={label}>
+            <Button className="min-w-28 py-1" onClick={() => setBinding(action)}>
+              {binding === action ? 'Pressione…' : keyName(outlaw.keys[action])}
+            </Button>
+          </Row>
+        ))}
       </div>
+      <p className="mt-2 text-base text-bone/75">
+        C também agacha.{' '}
+        {canCaptureKeys()
+          ? 'Em tela cheia, Ctrl+W e outros atalhos ficam com o jogo. Esc sai.'
+          : 'Este navegador não deixa o jogo segurar Ctrl+W: ele só pede confirmação antes de fechar.'}
+      </p>
     </div>
   );
 }

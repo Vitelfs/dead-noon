@@ -70,7 +70,7 @@ export function PasswordForm({
   onLeave: () => void;
 }) {
   return (
-    <div className="absolute inset-0 grid place-items-center overflow-y-auto bg-ink/80 p-6">
+    <div className="absolute inset-0 grid place-items-center bg-ink/80 p-6">
       <form
         className="w-full max-w-sm space-y-5"
         onSubmit={(e) => {

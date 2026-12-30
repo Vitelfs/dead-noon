@@ -17,6 +17,7 @@ const HELD: Partial<Record<OutlawAction, number>> = {
   dynamite: BUTTON.dynamite,
   slot1: BUTTON.slot1,
   slot2: BUTTON.slot2,
+  slot3: BUTTON.slot3,
 };
 const RADIANS_PER_PIXEL = 0.0022;
 
@@ -27,8 +28,9 @@ export class FpsInput {
   /** Multiplies the sensitivity, for zoomed sights. */
   zoom = 1;
   onScores: (open: boolean) => void = () => {};
-  /** Asked when the wheel turns, because only the game knows which gun is in hand. */
-  otherSlot: () => number = () => 0;
+  onInspect: () => void = () => {};
+  /** Asked when the wheel turns, because only the game knows what is in the hands. */
+  nextSlot: (step: 1 | -1) => number = () => 0;
   /** Number keys while there is a list on the screen. Returns whether it took the key. */
   pick: (n: number) => boolean = () => false;
   #held = 0;
@@ -69,7 +71,7 @@ export class FpsInput {
     canvas.addEventListener(
       'wheel',
       (e) => {
-        if (this.locked && Math.abs(e.deltaY) > 1) this.#tapped |= this.otherSlot();
+        if (this.locked && Math.abs(e.deltaY) > 1) this.#tapped |= this.nextSlot(e.deltaY > 0 ? 1 : -1);
       },
       { ...options, passive: true },
     );
@@ -112,6 +114,11 @@ export class FpsInput {
     this.#held = this.#tapped = 0;
   }
 
+  /** Forgets what was pressed while nobody was asking, so that it does not happen in the next life. */
+  forget(): void {
+    this.#tapped = 0;
+  }
+
   /** Buttons of the next tick. */
   take(): number {
     const buttons = this.#held | this.#tapped;
@@ -136,8 +143,10 @@ export class FpsInput {
     if (!this.#enabled) return;
     // Crouched, any key is a shortcut of the browser: save, find, bookmark, reload…
     if (e.ctrlKey || e.metaKey || e.altKey) e.preventDefault();
-    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
-    if (down && !e.repeat && digit && this.pick(Number(digit[1]))) return e.preventDefault();
+    // The row of numbers goes on with the key after the zero.
+    const digit = /^(?:Digit|Numpad)([0-9])$/.exec(e.code)?.[1];
+    const listed = e.code === 'Minus' ? 11 : digit ? Number(digit) || 10 : 0;
+    if (down && !e.repeat && listed && this.pick(listed)) return e.preventDefault();
     const { keys, crouchToggle } = this.#outlaw;
     const action = (Object.keys(keys) as OutlawAction[]).find((a) => keys[a] === e.code);
     // C also crouches, for browsers where Ctrl plus another key does something else.
@@ -146,6 +155,10 @@ export class FpsInput {
     e.preventDefault();
     if (known === 'scores') return this.onScores(down);
     if (e.repeat) return;
+    if (known === 'inspect') {
+      if (down) this.onInspect();
+      return;
+    }
     const bit = HELD[known]!;
     if (known === 'crouch') this.#toggleable(bit, down, crouchToggle);
     else this.#press(bit, down);

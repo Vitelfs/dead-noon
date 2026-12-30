@@ -1,5 +1,16 @@
-import { type AmmoType, AMMO_TYPES, GUN_IDS, type GunId, type Point, POSE } from '@dead-noon/shared-types';
+import {
+  type AmmoType,
+  AMMO_TYPES,
+  GUN_IDS,
+  type GunId,
+  type HeldId,
+  MELEE_IDS,
+  type MeleeId,
+  type Point,
+  POSE,
+} from '@dead-noon/shared-types';
 import { type GunConfig, GUNS, STARTER, TWIN } from './guns.ts';
+import { type MeleeConfig, MELEES, STARTER_BLADE } from './melee.ts';
 import { OUTLAW_DT, type OutlawRules } from './rules.ts';
 import type { World } from './world.ts';
 
@@ -22,8 +33,9 @@ export const BUTTON = {
   fire: 16384,
   aim: 32768,
   dynamite: 65536,
+  slot3: 131072,
 } as const;
-export const ALL_BUTTONS = 131_071;
+export const ALL_BUTTONS = 262_143;
 
 /** One tick of input. Yaw 0 looks towards -Z and grows to the left; pitch grows upwards. */
 export interface Command {
@@ -69,7 +81,11 @@ export const ACTOR_FIELDS = [
   'dynamite',
   /** Seconds left of a throw. */
   'toss',
+  /** 0 for the long gun, 1 for the handgun and 2 for the blade. */
   'slot',
+  /** The blade, as its position in MELEE_IDS plus one, and seconds left of its movement. */
+  'blade',
+  'swing',
   /** Gun in each slot, as its position in GUN_IDS plus one. 0 is an empty slot. */
   'gun0',
   'gun1',
@@ -118,22 +134,30 @@ export const ACT = {
   drop: 4096,
   tossStart: 8192,
   toss: 16384,
+  swing: 32768,
+  strike: 65536,
 } as const;
 
 const code = (id: GunId) => GUN_IDS.indexOf(id) + 1;
 type SlotIndex = 0 | 1;
 
-export const gunIn = (a: Actor, slot: number): GunId | null => GUN_IDS[(slot ? a.gun1 : a.gun0) - 1] ?? null;
-/** The gun in hand. Players always have one. */
-export const heldGun = (a: Actor): GunConfig => GUNS[gunIn(a, a.slot) ?? STARTER];
-export const roundsIn = (a: Actor, slot: number) => (slot ? a.rounds1 : a.rounds0);
+export const gunIn = (a: Actor, slot: number): GunId | null =>
+  slot === 2 ? null : (GUN_IDS[(slot ? a.gun1 : a.gun0) - 1] ?? null);
+/** The blade, while it is in hand. */
+export const heldBlade = (a: Actor): MeleeConfig | null =>
+  a.slot === 2 ? MELEES[MELEE_IDS[a.blade - 1] ?? STARTER_BLADE] : null;
+export const heldId = (a: Actor): HeldId => heldBlade(a)?.id ?? heldGun(a).id;
+/** The gun in hand. With a blade in it, the one that would be there without it. */
+export const heldGun = (a: Actor): GunConfig =>
+  GUNS[gunIn(a, a.slot) ?? gunIn(a, 1) ?? gunIn(a, 0) ?? STARTER];
+export const roundsIn = (a: Actor, slot: number) => (slot === 2 ? 0 : slot ? a.rounds1 : a.rounds0);
 
-export const isTwin = (a: Actor, slot = a.slot) => (slot ? a.twin1 : a.twin0) === 1;
+export const isTwin = (a: Actor, slot = a.slot) => slot !== 2 && (slot ? a.twin1 : a.twin0) === 1;
 export const capacityOf = (a: Actor, slot = a.slot) =>
   GUNS[gunIn(a, slot) ?? STARTER].capacity * (isTwin(a, slot) ? 2 : 1);
 export const reloadTimeOf = (a: Actor) => heldGun(a).reloadTime * (isTwin(a) ? TWIN.reload : 1);
 export const cooldownOf = (a: Actor) => heldGun(a).cooldown * (isTwin(a) ? TWIN.cooldown : 1);
-export const zoomOf = (a: Actor) => (isTwin(a) ? TWIN.zoom : heldGun(a).zoom);
+export const zoomOf = (a: Actor) => (a.slot === 2 ? 1 : isTwin(a) ? TWIN.zoom : heldGun(a).zoom);
 /** Two guns take turns. This tells which hand has just fired. */
 export const firedLeft = (a: Actor) => isTwin(a) && roundsIn(a, a.slot) % 2 === 1;
 
@@ -162,8 +186,10 @@ export function equip(a: Actor, gun: GunId, rules: OutlawRules): void {
   if (slot === 0) setGun(a, GUNS[STARTER].slot, STARTER, GUNS[STARTER].capacity);
   setGun(a, slot, gun, GUNS[gun].capacity);
   a.slot = slot;
-  for (const type of new Set([GUNS[gun].ammo, GUNS[STARTER].ammo]))
-    addReserve(a, type, rules.start.rounds, rules);
+  const spare = (id: GunId, magazines: number) =>
+    addReserve(a, GUNS[id].ammo, GUNS[id].capacity * magazines, rules);
+  spare(gun, GUNS[gun].magazines);
+  if (slot === 0) spare(STARTER, rules.start.sidearm);
 }
 
 export function createActor(
@@ -173,11 +199,13 @@ export function createActor(
   z: number,
   yaw: number,
   gun: GunId = STARTER,
+  blade: MeleeId = STARTER_BLADE,
 ): Actor {
   const a = unpackActor([]);
   Object.assign(a, { x, y, z, yaw, eye: rules.move.eye, grounded: 1, stamina: rules.stamina.max });
   a.health = rules.maxHealth;
   a.dynamite = rules.dynamite.start;
+  a.blade = MELEE_IDS.indexOf(blade) + 1;
   equip(a, gun, rules);
   return a;
 }
@@ -199,6 +227,7 @@ export const eyePoint = (a: Actor): Point => [a.x, a.y + a.eye, a.z];
 
 /** Half-angle of the dispersion at this instant. The crosshair shows this same number. */
 export function spreadOf(a: Actor, rules: OutlawRules): number {
+  if (a.slot === 2) return 0.012;
   const gun = heldGun(a);
   const pace = Math.min(1.4, Math.hypot(a.vx, a.vz) / rules.move.walk);
   const stance = a.crouched ? 0.75 : 1;
@@ -207,8 +236,8 @@ export function spreadOf(a: Actor, rules: OutlawRules): number {
     : gun.hipSpread + (gun.aimSpread - gun.hipSpread) * a.aim;
   return (
     still * stance +
-    gun.moveSpread * pace * (1 - a.aim * 0.6) +
-    a.bloom * (1 - a.aim * 0.35) +
+    gun.moveSpread * pace * (1 - a.aim * 0.75) +
+    a.bloom * (1 - a.aim * 0.6) +
     (a.grounded ? 0 : 0.05)
   );
 }
@@ -229,6 +258,15 @@ export function poseOf(a: Actor): number {
 
 const approach = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const countDown = (value: number, dt: number) => (value > dt ? value - dt : 0);
+
+/**
+ * Before the signal everyone may look around but not leave. What is held down meanwhile does not count
+ * as pressed when the signal comes.
+ */
+export function stepWaiting(a: Actor, command: Command, world: World, rules: OutlawRules): void {
+  stepActor(a, { ...command, buttons: 0 }, world, rules);
+  a.buttons = command.buttons;
+}
 
 /** Advances a player by one tick and returns bits of ACT. */
 export function stepActor(
@@ -299,7 +337,7 @@ function move(
     a.rollWait = r.cooldown;
     a.dirX = length ? wx : -sin;
     a.dirZ = length ? wz : -cos;
-    a.reload = a.heal = a.toss = 0;
+    a.reload = a.heal = a.toss = a.swing = 0;
     spend(a, s.roll, rules);
     acts |= ACT.roll;
   }
@@ -335,7 +373,9 @@ function move(
 
   // Pace
   if (a.winded && a.stamina >= s.recovered) a.winded = 0;
-  const busy = a.reload > 0 || a.toss > 0 || a.want > 0 || (buttons & BUTTON.aim) !== 0;
+  // A blade has no sights to look through.
+  const aiming = (buttons & BUTTON.aim) !== 0 && a.slot !== 2;
+  const busy = a.reload > 0 || a.toss > 0 || a.swing > 0 || a.want > 0 || aiming;
   a.running =
     buttons & BUTTON.run &&
     ahead > 0 &&
@@ -357,10 +397,10 @@ function move(
   let speed = a.running ? m.run : a.crouched ? m.crouch : m.walk;
   if (!a.running) {
     if (ahead < 0) speed *= m.backwards;
-    if (buttons & BUTTON.aim) speed *= m.aiming;
+    if (aiming) speed *= m.aiming;
     if (a.heal > 0) speed *= m.healing;
   }
-  speed *= heldGun(a).mobility;
+  speed *= (heldBlade(a) ?? heldGun(a)).mobility;
 
   const eye = a.roll > 0 ? m.rollEye : a.crouched ? m.crouchEye : m.eye;
   a.eye += (eye - a.eye) * approach(m.eyeRate, dt);
@@ -470,12 +510,12 @@ function vaultOver(a: Actor, wx: number, wz: number, world: World, rules: Outlaw
   a.dirZ = wz;
   a.grounded = 0;
   a.crouched = 1;
-  a.heal = a.reload = a.toss = 0;
+  a.heal = a.reload = a.toss = a.swing = 0;
   return true;
 }
 
 function selectSlot(a: Actor, slot: number): boolean {
-  if (a.slot === slot || !gunIn(a, slot)) return false;
+  if (a.slot === slot || (slot !== 2 && !gunIn(a, slot))) return false;
   a.slot = slot;
   raiseGun(a);
   return true;
@@ -483,16 +523,18 @@ function selectSlot(a: Actor, slot: number): boolean {
 
 /** Restarts the handling of whatever gun is now in hand. */
 export function raiseGun(a: Actor): void {
-  a.equip = heldGun(a).equipTime;
-  a.reload = a.heal = a.toss = a.aim = a.bloom = a.cooldown = 0;
+  a.equip = (heldBlade(a) ?? heldGun(a)).equipTime;
+  a.swing = a.reload = a.heal = a.toss = a.aim = a.bloom = a.cooldown = 0;
 }
 
 function handle(a: Actor, buttons: number, pressed: number, rules: OutlawRules, dt: number): number {
   let acts = 0;
   const handsBusy = a.roll > 0 || a.vault > 0 || a.climbing === 1;
+  // A blow can be left in the middle: a key that does nothing feels broken.
   if (!handsBusy && a.toss === 0) {
     if (pressed & BUTTON.slot1 && selectSlot(a, 0)) acts |= ACT.switched;
     else if (pressed & BUTTON.slot2 && selectSlot(a, 1)) acts |= ACT.switched;
+    else if (pressed & BUTTON.slot3 && selectSlot(a, 2)) acts |= ACT.switched;
   }
   const gun = heldGun(a);
   const rounds = `rounds${a.slot as SlotIndex}` as const;
@@ -505,7 +547,13 @@ function handle(a: Actor, buttons: number, pressed: number, rules: OutlawRules, 
   a.kick *= Math.exp(-dt * 5.5);
   a.kickYaw *= Math.exp(-dt * 5.5);
   const sights =
-    buttons & BUTTON.aim && !handsBusy && a.equip === 0 && a.reload === 0 && a.heal === 0 && a.toss === 0;
+    a.slot !== 2 &&
+    buttons & BUTTON.aim &&
+    !handsBusy &&
+    a.equip === 0 &&
+    a.reload === 0 &&
+    a.heal === 0 &&
+    a.toss === 0;
   a.aim = sights ? Math.min(1, a.aim + dt / gun.aimTime) : Math.max(0, a.aim - dt / (gun.aimTime * 0.8));
 
   // Dynamite: the stick leaves the hand in the middle of the gesture.
@@ -525,7 +573,7 @@ function handle(a: Actor, buttons: number, pressed: number, rules: OutlawRules, 
     }
   } else if (pressed & BUTTON.dynamite && a.dynamite > 0 && !handsBusy) {
     a.toss = rules.dynamite.time;
-    a.reload = a.heal = 0;
+    a.reload = a.heal = a.swing = 0;
     return acts | ACT.tossStart;
   }
 
@@ -547,10 +595,12 @@ function handle(a: Actor, buttons: number, pressed: number, rules: OutlawRules, 
     }
   } else if (pressed & BUTTON.heal && a.bandages > 0 && a.health < rules.maxHealth && !handsBusy) {
     a.heal = rules.bandage.time;
-    a.reload = 0;
+    a.reload = a.swing = 0;
     return acts | ACT.healStart;
   }
   if (handsBusy) return acts;
+  const blade = heldBlade(a);
+  if (blade) return acts | swing(a, blade, dt);
 
   // Reload
   if (a.reload > 0) {
@@ -586,6 +636,22 @@ function handle(a: Actor, buttons: number, pressed: number, rules: OutlawRules, 
   a.cooldown = cooldownOf(a);
   a.shots += 1;
   return acts | ACT.shot;
+}
+
+/** A blade cuts once in the middle of its movement, and whatever is there then is what it meets. */
+function swing(a: Actor, blade: MeleeConfig, dt: number): number {
+  if (a.swing > 0) {
+    const before = a.swing;
+    const cut = blade.time - blade.strike;
+    a.swing = countDown(a.swing, dt);
+    return before > cut && a.swing <= cut ? ACT.strike : 0;
+  }
+  if (a.want === 0 || a.equip > 0 || a.cooldown > 0) return 0;
+  a.want = 0;
+  a.swing = blade.time;
+  a.cooldown = blade.cooldown;
+  a.shots += 1;
+  return ACT.swing;
 }
 
 /** Recoil and lost accuracy. Applied after the direction of the shot has been read. */

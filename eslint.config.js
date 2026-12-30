@@ -4,12 +4,21 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['**/dist/**', '**/.turbo/**', '.shots/**', 'test-results/**', '**/generated/**'] },
+  {
+    ignores: [
+      '**/dist/**',
+      '**/dist-*/**',
+      '**/.turbo/**',
+      '.shots/**',
+      'test-results/**',
+      '**/generated/**',
+    ],
+  },
   js.configs.recommended,
   tseslint.configs.recommended,
   { languageOptions: { globals: { ...globals.node } } },
   {
-    files: ['apps/web/src/**', 'packages/ui/src/**'],
+    files: ['apps/web/src/**', 'apps/web/tools/preview.ts', 'packages/ui/src/**'],
     ...reactHooks.configs.flat.recommended,
     languageOptions: { globals: globals.browser },
   },

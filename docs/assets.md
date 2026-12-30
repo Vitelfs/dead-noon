@@ -1,6 +1,6 @@
 # Assets
 
-Toda a arte atual é original e gerada por código: não há modelo, textura ou áudio de terceiros. O manifesto está em `apps/web/src/game/assets/manifest.ts`.
+Modelos e texturas são originais e gerados por código. Parte dos sons vem de um pacote de terceiros em domínio público. O manifesto está em `apps/web/src/game/assets/manifest.ts`.
 
 | O quê                        | Onde                                          |
 | ---------------------------- | --------------------------------------------- |
@@ -10,8 +10,16 @@ Toda a arte atual é original e gerada por código: não há modelo, textura ou 
 | Cenários, objetos e céu      | `game/environment/`                           |
 | Outlaw: cidade, armas, mãos  | `game/outlaw/`                                |
 | Sangue e pedaços             | `game/effects/Gore.ts`                        |
+| Fotos dos mapas              | `apps/web/tools/`, por `pnpm maps:preview`    |
 | Tiros do Outlaw, um por arma | `game/audio/gunSounds.ts`                     |
+| Sons gravados                | `public/sounds`, por `game/audio/samples.ts`  |
 | Efeitos sonoros e música     | `game/audio/AudioSystem.ts`                   |
+
+## Sons
+
+Os arquivos de `apps/web/public/sounds` são do pacote [Western FPS 2D](https://github.com/sparklinlabs/superpowers-asset-packs/tree/master/western-fps-2d), de Pixel-boy e Sparklin Labs, sob CC0 1.0. Estão como no original: o jogo iguala o volume ao carregar. Eles cobrem tiros, recarga, arma sem munição, explosões, impactos, vidro, passos na areia, dor, golpes no ar, corvos, gado, vento do deserto e munição recolhida.
+
+O que o pacote não tem é sintetizado em `AudioSystem.ts`, que também serve de reserva se um arquivo não carregar: saque, ricochete, passos em terra firme e madeira, rolagem, roupas, respiração, portas, cavalos, bandagem, contagem, sinal, vitória, derrota, eliminação e menus.
 
 As animações são poses-chave escritas à mão e convertidas em `AnimationClip`, tocadas por um `AnimationMixer` comum. A direção do braço armado e o recuo são calculados por cima, em `Character.ts`.
 

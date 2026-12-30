@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Server } from '@colyseus/core';
 import { WebSocketTransport } from '@colyseus/ws-transport';
+import { outlawMap, prepareWays } from '@dead-noon/game-core';
 import { ROOMS, ROOMS_PATH } from '@dead-noon/protocol';
+import { MAP_SIZES, OUTLAW_MAP_IDS } from '@dead-noon/shared-types';
 import express from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { apiUrl } from './accounts.ts';
@@ -65,3 +67,10 @@ if (latency > 0) server.simulateLatency(latency);
 const host = process.env.HOST ?? '0.0.0.0';
 await server.listen(port, host);
 console.log(`Dead Noon game server listening on ${host}:${port}`);
+
+// Bots need to know the ways of a town, and looking for them during a match would stop every room.
+for (const size of MAP_SIZES)
+  for (const id of OUTLAW_MAP_IDS) {
+    await new Promise((done) => setTimeout(done, 20));
+    prepareWays(outlawMap(id, size));
+  }

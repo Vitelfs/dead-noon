@@ -21,6 +21,8 @@ export const OUTLAW_KEYS = {
   drop: 'KeyX',
   slot1: 'Digit1',
   slot2: 'Digit2',
+  slot3: 'Digit3',
+  inspect: 'KeyT',
   scores: 'Tab',
 };
 export type OutlawAction = keyof typeof OUTLAW_KEYS;
@@ -93,6 +95,11 @@ function mergeKeys(
   saved: Partial<OutlawSettings['keys']> | undefined,
 ): OutlawSettings['keys'] {
   const keys = { ...current, ...saved };
+  // The third weapon came later than the rest.
+  if (saved && !saved.slot3 && Object.values(saved).includes(keys.slot3))
+    keys.slot3 = ['Digit4', 'KeyV', 'KeyB'].find((k) => !Object.values(saved).includes(k)) ?? current.slot3;
+  if (saved && !saved.inspect && Object.values(saved).includes(keys.inspect))
+    keys.inspect = ['KeyV', 'KeyB', 'KeyN'].find((k) => !Object.values(keys).includes(k)) ?? current.inspect;
   if (!saved || saved.dynamite) return keys;
   // Before there was dynamite, G dropped the gun. Whoever never changed that gets the new defaults.
   if (saved.drop === current.dynamite) keys.drop = current.drop;

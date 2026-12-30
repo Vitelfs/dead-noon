@@ -1,7 +1,7 @@
 import { COSMETICS, type CosmeticItem, DEFAULT_COSMETICS } from '@dead-noon/game-core';
 import type { PlayerProfile } from '@dead-noon/protocol';
 import type { Cosmetics, CosmeticSlot } from '@dead-noon/shared-types';
-import { Button, cn } from '@dead-noon/ui';
+import { Button, cn, Fit } from '@dead-noon/ui';
 import { useNavigate } from '@tanstack/react-router';
 import { type PointerEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../api.ts';
@@ -111,7 +111,7 @@ export function Wardrobe({ account, onBack }: { account: PlayerProfile | null; o
           ))}
         </div>
 
-        <div className="-mx-1 mt-4 min-h-0 flex-1 overflow-y-auto px-1 pb-4">
+        <Fit keepWidth className="relative inset-auto -mx-1 mt-4 min-h-0 flex-1" inner="px-1 pb-4">
           {tab === 'character' && (
             <>
               {!account && (
@@ -171,7 +171,7 @@ export function Wardrobe({ account, onBack }: { account: PlayerProfile | null; o
               ))}
             </div>
           )}
-        </div>
+        </Fit>
 
         <footer className="flex items-center gap-5 pt-2 pb-6">
           <Button variant="primary" onClick={onBack}>

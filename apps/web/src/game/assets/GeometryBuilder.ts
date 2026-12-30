@@ -185,6 +185,11 @@ export class GeometryBuilder {
     return new Map([...faces].map(([part, b]) => [part, b.build()]));
   }
 
+  /** Corners added so far. */
+  get corners(): number {
+    return this.#position.length / 3;
+  }
+
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.#position, 3));

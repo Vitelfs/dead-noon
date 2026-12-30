@@ -15,6 +15,8 @@ const OutlawPlayerSchema = schema(
     kills: t.uint16(),
     deaths: t.uint16(),
     roundKills: t.uint16(),
+    roundPoints: t.uint16(),
+    bounty: t.uint8(),
     roundsWon: t.uint8(),
     alive: t.boolean(),
     shielded: t.boolean(),
@@ -26,6 +28,7 @@ const OutlawPlayerSchema = schema(
     eye: t.float32(),
     gun: t.string(),
     loadout: t.string(),
+    blade: t.string(),
     bot: t.string(),
     pose: t.uint16(),
   },
@@ -48,12 +51,27 @@ const LootItemSchema = schema(
 
 const StickSchema = schema({ id: t.uint32(), x: t.float32(), y: t.float32(), z: t.float32() }, 'Stick');
 
+const SupplySchema = schema(
+  {
+    id: t.uint32(),
+    x: t.float32(),
+    y: t.float32(),
+    z: t.float32(),
+    landsAt: t.float64(),
+    progress: t.float32(),
+    by: t.string(),
+  },
+  'Supply',
+);
+
 const SettingsSchema = schema(
   {
     mode: t.string(),
     map: t.string(),
+    size: t.string(),
+    players: t.uint8(),
     rounds: t.uint8(),
-    killLimit: t.uint16(),
+    pointLimit: t.uint16(),
     minutes: t.uint8(),
   },
   'OutlawSettings',
@@ -69,13 +87,15 @@ export const OutlawState = schema(
     round: t.uint8(),
     winnerId: t.string(),
     winnerTeam: t.uint8(),
-    teamKills: t.array('uint16'),
+    teamPoints: t.array('uint16'),
     teamRounds: t.array('uint8'),
     time: t.float64(),
     doors: t.uint32(),
+    broken: t.array('uint16'),
     players: t.array(OutlawPlayerSchema),
     items: t.array(LootItemSchema),
     sticks: t.array(StickSchema),
+    supplies: t.array(SupplySchema),
   },
   'OutlawState',
 );
@@ -89,12 +109,15 @@ function copyNumbers(to: { length: number; [i: number]: number; push(n: number):
 }
 
 export function syncOutlaw(state: OutlawState, snapshot: OutlawSnapshot): void {
-  const { players, items, sticks, settings, teamKills, teamRounds, ...match } = snapshot;
+  const { players, items, sticks, supplies, settings, teamPoints, teamRounds, broken, ...match } = snapshot;
   Object.assign(state, match);
   state.settings ??= new SettingsSchema();
   Object.assign(state.settings, settings);
-  copyNumbers(state.teamKills, teamKills);
+  copyNumbers(state.teamPoints, teamPoints);
   copyNumbers(state.teamRounds, teamRounds);
+  // It only grows, until a new round mends everything.
+  if (broken.length < state.broken.length) state.broken.clear();
+  copyNumbers(state.broken, broken);
   for (let i = state.sticks.length - 1; i >= 0; i--) {
     if (!sticks.some((x) => x.id === state.sticks[i]!.id)) state.sticks.splice(i, 1);
   }
@@ -102,6 +125,14 @@ export function syncOutlaw(state: OutlawState, snapshot: OutlawSnapshot): void {
     let target = state.sticks.find((x) => x.id === stick.id);
     if (!target) state.sticks.push((target = new StickSchema()));
     Object.assign(target, stick);
+  }
+  for (let i = state.supplies.length - 1; i >= 0; i--) {
+    if (!supplies.some((x) => x.id === state.supplies[i]!.id)) state.supplies.splice(i, 1);
+  }
+  for (const supply of supplies) {
+    let target = state.supplies.find((x) => x.id === supply.id);
+    if (!target) state.supplies.push((target = new SupplySchema()));
+    Object.assign(target, supply);
   }
   for (let i = state.players.length - 1; i >= 0; i--) {
     if (!players.some((p) => p.id === state.players[i]!.id)) state.players.splice(i, 1);

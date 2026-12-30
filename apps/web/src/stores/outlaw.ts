@@ -3,6 +3,7 @@ import type {
   BotLevel,
   CharacterId,
   GunId,
+  MeleeId,
   KillTool,
   OutlawMatchSettings,
   OutlawPhase,
@@ -22,6 +23,10 @@ export interface OutlawRow {
   kills: number;
   deaths: number;
   roundKills: number;
+  /** Eliminations and rewards, which is what wins a round. */
+  roundPoints: number;
+  /** What eliminating them pays on top. */
+  bounty: number;
   roundsWon: number;
   pingMs: number;
   ready: boolean;
@@ -40,7 +45,7 @@ export interface OutlawUi {
   /** Of the round while it is being played, or of the match. */
   winnerId: string;
   winnerTeam: OutlawTeam;
-  teamKills: number[];
+  teamPoints: number[];
   teamRounds: number[];
   secondsLeft: number;
   /** Best first. */
@@ -48,24 +53,34 @@ export interface OutlawUi {
   alive: boolean;
   respawnIn: number;
   health: number;
+  /** What is in the hands: 0 and 1 are guns, and 2 is the blade. */
+  slot: number;
+  /** The two places for guns. A twin is one in each hand. */
+  carried: ({ id: GunId; twin: boolean; rounds: number } | null)[];
+  blade: MeleeId;
+  /** The gun in hand, or the last one that was. */
   gun: GunId;
-  otherGun: GunId | null;
-  /** One of them in each hand. */
-  twin: boolean;
-  otherTwin: boolean;
-  /** Gun of the next life. */
+  /** Gun and blade of the next life. */
   loadout: GunId;
+  nextBlade: MeleeId;
   capacity: number;
   rounds: number;
   reserve: number;
   bandages: number;
   dynamite: number;
   shielded: boolean;
+  supply: { landsIn: number; progress: number; by: string; mine: boolean; distance: number } | null;
   target: TargetHint | null;
 }
 export type TargetHint =
   | { kind: 'door'; open: boolean }
+  | { kind: 'supply' }
   | { kind: Extract<Target, { kind: 'item' }>['item']['kind']; type: string; amount: number };
+
+/** What the whole town should know. */
+export type News = { id: number; name: string; mine: boolean } & (
+  { kind: 'wanted'; bounty: number } | { kind: 'supply' | 'opened'; rare: boolean }
+);
 
 export interface KillLine {
   id: number;
@@ -77,6 +92,11 @@ export interface KillLine {
   alone: boolean;
   gun: KillTool;
   headshot: boolean;
+  /** The bullet went through something first. */
+  pierced: boolean;
+  backstab: boolean;
+  /** Reward that came with it. */
+  bounty: number;
   /** The local player took part in it. */
   mine: boolean;
   at: number;
@@ -87,8 +107,9 @@ interface OutlawStore {
   connection: ConnectionStatus;
   kills: KillLine[];
   /** Who last eliminated the local player. */
-  nemesis: { name: string; gun: KillTool; headshot: boolean; self: boolean } | null;
+  nemesis: { name: string; gun: KillTool; headshot: boolean; backstab: boolean; self: boolean } | null;
   note: { id: number; text: string } | null;
+  news: News | null;
   scores: boolean;
 }
 
@@ -98,6 +119,7 @@ export const useOutlaw = create<OutlawStore>()(() => ({
   kills: [],
   nemesis: null,
   note: null,
+  news: null,
   scores: false,
 }));
 

@@ -10,7 +10,7 @@ import { useOutlaw } from '../stores/outlaw.ts';
 export function Shell() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [game, setGame] = useState<GameClient | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'webgl' | 'other' | null>(null);
   const inDuel = useMatch((s) => s.match !== null);
   const inTown = useOutlaw((s) => s.ui !== null);
   const inMatch = inDuel || inTown;
@@ -29,7 +29,8 @@ export function Shell() {
         if (!cancelled) setGame(client);
       } catch (error) {
         console.error(error);
-        setFailed(true);
+        // Any other mistake would send people looking for a problem that their browser does not have.
+        setFailed(document.createElement('canvas').getContext('webgl2') ? 'other' : 'webgl');
       }
     })();
     return () => {
@@ -59,8 +60,9 @@ export function Shell() {
         <div className="absolute inset-0 grid place-items-center bg-ink p-6 text-center" role="status">
           {failed ? (
             <p className="max-w-md text-xl">
-              Não foi possível iniciar o jogo. Ele precisa de WebGL 2: atualize o navegador ou ative a
-              aceleração gráfica.
+              {failed === 'webgl'
+                ? 'Não foi possível iniciar o jogo. Ele precisa de WebGL 2: atualize o navegador ou ative a aceleração gráfica.'
+                : 'O jogo não carregou por inteiro. Recarregue a página para tentar de novo.'}
             </p>
           ) : (
             <p className="font-display text-3xl">Chegando em Dustfall…</p>

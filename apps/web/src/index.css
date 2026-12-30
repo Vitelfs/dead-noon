@@ -31,6 +31,19 @@ body {
   color: var(--color-bone);
   font-family: var(--font-sans);
   font-size: 1.125rem;
+  /* It is a game, not a page: nothing is marked or dragged with the mouse, except where people write. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+}
+img,
+a {
+  -webkit-user-drag: none;
 }
 button {
   cursor: pointer;

@@ -1,6 +1,6 @@
 import { cosmeticName } from '@dead-noon/game-core';
 import type { HistoryEntry, PlayerProfile } from '@dead-noon/protocol';
-import { Button } from '@dead-noon/ui';
+import { Button, Paged } from '@dead-noon/ui';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { accountQuery, api, historyQuery } from '../api.ts';
@@ -127,10 +127,15 @@ function Profile({ profile }: { profile: PlayerProfile }) {
     ['Melhor saque', stats.bestReactionMs === null ? '-' : `${stats.bestReactionMs} ms`],
   ];
   return (
-    <>
-      <div className="flex flex-wrap gap-x-14 gap-y-8">
+    <div className="flex flex-1 gap-10">
+      <div className="flex w-72 shrink-0 flex-col justify-between gap-6">
         <Poster profile={profile} />
-        <dl className="grid min-w-64 flex-1 grid-cols-[auto_1fr] content-start gap-x-8 gap-y-1 text-xl">
+        <Button className="self-start" onClick={() => void api.logout().catch(console.error)}>
+          Sair da conta
+        </Button>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <dl className="grid grid-cols-[auto_1fr_auto_1fr] content-start gap-x-6 gap-y-1 text-xl">
           {rows.map(([label, value]) => (
             <div key={label} className="contents">
               <dt className="text-bone/85">{label}</dt>
@@ -138,50 +143,51 @@ function Profile({ profile }: { profile: PlayerProfile }) {
             </div>
           ))}
         </dl>
+        <h2 className="mt-6 mb-2 font-display text-3xl">Últimas partidas</h2>
+        {history.isError && <p className="text-xl">Não foi possível carregar o histórico.</p>}
+        {history.data?.length === 0 && (
+          <p className="text-xl">Nenhuma ainda. Duelos online entram aqui; o treinamento não conta.</p>
+        )}
+        {history.data && history.data.length > 0 && (
+          <Paged items={history.data} rowHeight={33} head={34}>
+            {(shown) => (
+              <table className="w-full text-left text-base tabular-nums" data-testid="history">
+                <thead className="border-b border-bone/30">
+                  <tr>
+                    {['Resultado', 'Placar', 'Adversário', 'Modo', 'Cenário', 'Ganhos', 'Quando'].map((h) => (
+                      <th key={h} scope="col" className="py-1 pr-5 font-bold whitespace-nowrap">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((m) => (
+                    <tr key={m.id} className="border-b border-bone/10 whitespace-nowrap">
+                      <td className={m.won ? 'py-1 pr-5 font-bold text-brass' : 'py-1 pr-5'}>
+                        {reasonText(m)}
+                      </td>
+                      <td className="pr-5">
+                        {m.roundsWon} a {m.roundsLost}
+                      </td>
+                      <td className="pr-5">{m.opponent}</td>
+                      <td className="pr-5">{MODE_NAMES[m.mode]}</td>
+                      <td className="pr-5">{ARENA_NAMES[m.arena as keyof typeof ARENA_NAMES]}</td>
+                      <td className="pr-5">
+                        +{m.reputation}
+                        {m.ratingChange !== null &&
+                          ` / ${m.ratingChange > 0 ? '+' : ''}${m.ratingChange} no ranking`}
+                      </td>
+                      <td>{date.format(new Date(m.endedAt))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </Paged>
+        )}
       </div>
-      <h2 className="mt-10 mb-3 font-display text-3xl">Últimas partidas</h2>
-      {history.isError && <p className="text-xl">Não foi possível carregar o histórico.</p>}
-      {history.data?.length === 0 && (
-        <p className="text-xl">Nenhuma ainda. Duelos online entram aqui; o treinamento não conta.</p>
-      )}
-      {history.data && history.data.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-xl text-left text-lg tabular-nums" data-testid="history">
-            <thead className="border-b border-bone/30">
-              <tr>
-                {['Resultado', 'Placar', 'Adversário', 'Modo', 'Cenário', 'Ganhos', 'Quando'].map((h) => (
-                  <th key={h} scope="col" className="py-1 pr-5 font-bold whitespace-nowrap">
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {history.data.map((m) => (
-                <tr key={m.id} className="border-b border-bone/10 whitespace-nowrap">
-                  <td className={m.won ? 'py-1 pr-5 font-bold text-brass' : 'py-1 pr-5'}>{reasonText(m)}</td>
-                  <td className="pr-5">
-                    {m.roundsWon} a {m.roundsLost}
-                  </td>
-                  <td className="pr-5">{m.opponent}</td>
-                  <td className="pr-5">{MODE_NAMES[m.mode]}</td>
-                  <td className="pr-5">{ARENA_NAMES[m.arena as keyof typeof ARENA_NAMES]}</td>
-                  <td className="pr-5">
-                    +{m.reputation}
-                    {m.ratingChange !== null &&
-                      ` / ${m.ratingChange > 0 ? '+' : ''}${m.ratingChange} no ranking`}
-                  </td>
-                  <td>{date.format(new Date(m.endedAt))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <Button className="mt-8" onClick={() => void api.logout().catch(console.error)}>
-        Sair da conta
-      </Button>
-    </>
+    </div>
   );
 }
 

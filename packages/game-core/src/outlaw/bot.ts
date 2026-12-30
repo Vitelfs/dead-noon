@@ -1,4 +1,4 @@
-import { type BotLevel, type GunId, type LootItem, type Point } from '@dead-noon/shared-types';
+import { type BotLevel, type GunId, type LootItem, type Point, type Supply } from '@dead-noon/shared-types';
 import { gaussian, type Rng } from '../rng.ts';
 import {
   type Actor,
@@ -7,6 +7,7 @@ import {
   type Command,
   eyePoint,
   gunIn,
+  heldBlade,
   heldGun,
   isTwin,
   reserveOf,
@@ -15,6 +16,7 @@ import {
 } from './actor.ts';
 import { GUNS } from './guns.ts';
 import { doorCentre } from './interaction.ts';
+import { createWorld } from './maps.ts';
 import { Nav } from './nav.ts';
 import type { OutlawMap } from './plan.ts';
 import type { OutlawRules } from './rules.ts';
@@ -33,6 +35,10 @@ export const BOT_NAMES = [
   'Bigode',
   'Poeira',
   'Maria Bala',
+  'Olho de Vidro',
+  'Chico Ferradura',
+  'Viúva Alegre',
+  'Coiote',
 ] as const;
 
 interface Skill {
@@ -68,6 +74,8 @@ export interface BotView {
   me: Actor;
   enemies: readonly { id: string; actor: Actor; shielded: boolean }[];
   items: readonly LootItem[];
+  supply: Supply | null;
+  now: number;
   map: OutlawMap;
   world: World;
   rules: OutlawRules;
@@ -76,10 +84,13 @@ export interface BotView {
 /** The ways of each map are the same for every room. */
 const ways = new Map<string, Nav>();
 function navOf(map: OutlawMap, world: World): Nav {
-  let nav = ways.get(map.id);
-  if (!nav) ways.set(map.id, (nav = new Nav(world, map.spawns[0]!.at)));
+  let nav = ways.get(`${map.id}/${map.size}`);
+  if (!nav) ways.set(`${map.id}/${map.size}`, (nav = new Nav(world, map.spawns[0]!.at)));
   return nav;
 }
+
+/** Looks for the ways of a town beforehand, because it takes long enough to be noticed in a match. */
+export const prepareWays = (map: OutlawMap): void => void navOf(map, createWorld(map));
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const yawTo = (a: { x: number; z: number }, b: { x: number; z: number }) =>
@@ -170,6 +181,7 @@ export class OutlawBot {
   #fight({ me, rules, world }: BotView, foe: Actor): number {
     const { reaction, error, turn, pause, daring } = this.#skill;
     const gun = heldGun(me);
+    const blade = heldBlade(me);
     let buttons = 0;
     this.#seenFor += 1;
     this.#wait = Math.max(0, this.#wait - 1);
@@ -185,6 +197,13 @@ export class OutlawBot {
     const wantPitch = Math.atan2(foe.y + foe.eye * height - eye, d) + this.#error.y - me.kick;
     this.#turn(wantYaw, turn);
     this.#pitch += (wantPitch - this.#pitch) * turn;
+    if (blade) {
+      // Straight at them, and one blow for each time that it can.
+      const ready = d < blade.reach + 0.25 && me.cooldown === 0 && me.equip === 0;
+      if (ready && this.#seenFor > reaction * 0.5 && !(me.buttons & BUTTON.fire)) buttons |= BUTTON.fire;
+      if (d > 0.9) buttons |= BUTTON.forward;
+      return d > 4 ? buttons | BUTTON.run : buttons;
+    }
 
     if (d > 9 && !isTwin(me)) buttons |= BUTTON.aim;
     const size = Math.atan2(0.32, d);
@@ -230,7 +249,15 @@ export class OutlawBot {
       return BUTTON.aim;
     }
     if (me.health < 76 && me.bandages && !me.heal && this.#tick % 20 === 0) buttons |= BUTTON.heal;
-    if (roundsIn(me, me.slot) < capacityOf(me) * 0.4 && !me.reload && this.#tick % 30 === 0)
+    // Something that everybody wants is worth standing still for.
+    const crate = view.supply;
+    if (crate && view.now >= crate.landsAt && Math.hypot(crate.x - me.x, crate.z - me.z) < 1.5) {
+      this.#yaw = yawTo(me, crate);
+      this.#pitch = Math.atan2(crate.y + 0.45 - me.y - me.eye, Math.hypot(crate.x - me.x, crate.z - me.z));
+      this.#path = [];
+      return buttons | BUTTON.interact;
+    }
+    if (me.slot !== 2 && roundsIn(me, me.slot) < capacityOf(me) * 0.4 && !me.reload && this.#tick % 30 === 0)
       buttons |= BUTTON.reload;
     if (!this.#path.length && this.#tick % 6 === 0) this.#plan(view);
     const next = this.#path[0];
@@ -292,19 +319,24 @@ export class OutlawBot {
       return g.pellets > 1 ? (d < g.range[1] * 0.8 ? 3 : 0.5) : g.slot === 0 ? (d > 6 ? 2 : 0.9) : 1;
     };
     const best = worth(0) > worth(1) ? 0 : 1;
-    return best === a.slot || this.#tick % 30 ? 0 : best ? BUTTON.slot2 : BUTTON.slot1;
+    // With nothing left to fire, or caught with an empty gun, there is still the blade.
+    const caught = d < 3 && roundsIn(a, best) === 0;
+    const slot = worth(best) <= 0 || caught ? 2 : best;
+    if (slot === a.slot || this.#tick % (caught ? 8 : 30)) return 0;
+    return [BUTTON.slot1, BUTTON.slot2, BUTTON.slot3][slot]!;
   }
 
   /** After somebody who got away, for what it lacks, or to see who is around. */
-  #plan({ me, items, map, world, enemies }: BotView): void {
+  #plan({ me, items, map, world, enemies, rules, supply }: BotView): void {
     const nav = navOf(map, world);
     const from = nav.nearest([me.x, me.y, me.z]);
     if (from < 0) return;
     const gun = heldGun(me);
-    const dry = roundsIn(me, me.slot) + reserveOf(me, gun.ammo) < 40;
+    const dry = me.slot === 2 || roundsIn(me, me.slot) + reserveOf(me, gun.ammo) < capacityOf(me) * 2;
     const wants = (i: LootItem) => {
       if (i.kind === 'ammo') return dry && i.type === gun.ammo;
       if (i.kind === 'bandage') return me.bandages < 1 || me.health < 60;
+      if (i.kind === 'dynamite') return me.dynamite < rules.dynamite.max;
       const { slot, id } = GUNS[i.type as GunId];
       return gunIn(me, slot) === id
         ? !isTwin(me, slot) && this.level !== 'easy'
@@ -316,6 +348,8 @@ export class OutlawBot {
       to = nav.nearest([this.#trail.x, this.#trail.y, this.#trail.z], 2);
       this.#trail = null;
     }
+    if (to < 0 && supply && this.rng() < this.#skill.daring + 0.2)
+      to = nav.nearest([supply.x, supply.y, supply.z], 2);
     if (to < 0) {
       // Nobody knows where things are, only what is around.
       const item = items

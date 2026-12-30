@@ -81,7 +81,7 @@ O personagem é uma malha por parte removível, todas no mesmo esqueleto. Ao sol
 
 ## Outlaw
 
-As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `world.ts` (colisão e raios), `engine.ts` (partida), `loot.ts`, `guns.ts`, `rules.ts`, `modes.ts`, `bot.ts` e `nav.ts`. Têm motor, sala e estado próprios; do duelo reaproveitam personagens, sons, objetos de cenário e o controle de acesso às salas.
+As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `world.ts` (colisão e raios), `engine.ts` (partida), `loot.ts`, `guns.ts`, `melee.ts`, `supply.ts`, `materials.ts`, `objects.ts`, `body.ts`, `rules.ts`, `modes.ts`, `bot.ts` e `nav.ts`. Têm motor, sala e estado próprios; do duelo reaproveitam personagens, sons, objetos de cenário e o controle de acesso às salas.
 
 **Física sem Rapier.** O Rapier foi avaliado e descartado. A previsão repete dezenas de comandos a cada resposta do servidor e precisa do mesmo resultado nos dois lados; a cidade é feita de caixas alinhadas aos eixos, rampas e degraus. Um controlador próprio resolve isso em TypeScript puro, sem WASM e sem quebrar a regra de `game-core` não ter dependências. Vale reconsiderar se surgirem objetos dinâmicos ou destrutíveis, que hoje não existem.
 
@@ -92,7 +92,9 @@ As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `worl
 - A simulação roda a 60 Hz, separada da taxa de quadros. O cliente envia botões e direção do olhar, nunca posição, dano ou acerto.
 - O cliente prevê o próprio jogador com o mesmo `stepActor`. Cada resposta traz o último comando aplicado; ele adota esse estado e repete os que faltam. Os outros aparecem interpolados 100 ms no passado.
 - O servidor aplica um comando por tick, com reserva de até 16 para conexões irregulares. Enviar mais rápido não acelera ninguém.
-- O tiro é julgado onde os alvos estavam na tela de quem atirou, com limite de `ping + 140 ms` e teto de 250 ms.
+- O tiro é julgado onde os alvos estavam na tela de quem atirou, com limite de `ping + 140 ms` e teto de 350 ms. O instante enviado é o da última imagem desenhada, e um tiro sai na hora, sem esperar o próximo comando.
+- O corpo julgado (`body.ts`) segue a pose: agachado, correndo, rolando. `apps/web/test/hitbox.test.ts` o compara com a malha desenhada; quem muda um precisa olhar o outro. Panos soltos, como a barra da saia da Viúva, e chapéus não contam.
+- O tremor da câmera desloca a cabeça, mas não a gira: o tiro vai para onde o centro da tela aponta.
 - Vida, munição e bandagens vão só para o dono. Os outros não as recebem.
 - O assento fica reservado se a página for recarregada, e o corpo continua na cidade.
 
@@ -100,7 +102,17 @@ As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `worl
 
 **Pares.** Duas armas iguais ocupam um só espaço do inventário, cada mão com seu pente. A dispersão extra está em `guns.ts` (`TWIN`), vale nos dois lados e, por isso, entra na previsão.
 
-**Modos e rounds.** `modes.ts` diz se há bandos, quem é inimigo de quem e os valores iniciais. Os limites da partida são validados no servidor, e só quem criou a sala os muda, com a sala parada; a mudança desfaz os "prontos". Um round acaba por eliminações ou tempo, e a partida, quando alguém tem a maioria.
+**Modos e rounds.** `modes.ts` diz se há bandos, quem é inimigo de quem e os valores iniciais. Os limites da partida são validados no servidor, e só quem criou a sala os muda, com a sala parada; a mudança desfaz os "prontos". Um round acaba por pontos ou tempo, e a partida, quando alguém tem a maioria.
+
+**Materiais e objetos.** `materials.ts` diz quanto cada material freia uma bala por metro. `objects.ts` descreve cada objeto em uma linha: tamanho, material, densidade (um caixote é quase só ar), vida e formas mais finas só para balas. Um objeto novo precisa dessa linha e de um desenho em `furniture.ts` ou `props.ts`. `World.trace` devolve tudo o que está no caminho da bala, e o motor desconta a força (`power` da arma). Objetos quebrados viajam no estado (`broken`) e saem dos colisores nos dois lados; os que seguram itens, enfeites ou pontos de nascimento não quebram.
+
+**Vidros e portas.** Entram na mesma lista de quebrados que os objetos, com ids próprios: `PANES` mais a posição do vidro e `DOORS` mais o id da porta. Um vidro não para balas nem visão, só anuncia quem passa por ele.
+
+**Armas brancas.** São o terceiro lugar das mãos. O golpe corta em um instante do movimento, e o servidor procura o corpo onde quem golpeou o via. Só o servidor decide se foi pelas costas; a página usa a mesma conta para escolher a animação sem esperar.
+
+**Suprimentos.** Uma caixa por vez, em um ponto de distância parecida para todos. Ela é um colisor a mais (`World.extra`) nos dois lados, e o progresso de quem abre fica no servidor.
+
+**Nascer.** Um corpo novo considera todas as teclas já apertadas (`ALL_BUTTONS`), então só vale o que for apertado depois. A página também esquece os toques feitos enquanto o jogador estava caído.
 
 **Dinamite.** O servidor simula a trajetória, os quiques e o pavio. O dano cai com a distância e some atrás de paredes. O cliente prevê só o gesto e interpola o resto.
 
@@ -108,7 +120,11 @@ As regras ficam em `game-core/src/outlaw`: `actor.ts` (movimento e mãos), `worl
 
 **Tela cheia.** O navegador só a permite dentro de um gesto, por isso ela é pedida no clique em "Estou pronto" e ao capturar o mouse. `navigator.keyboard.lock` segura Ctrl+W e semelhantes, mas só existe em navegadores Chromium. Esc fica de fora, para ninguém ficar preso.
 
-**Itens.** Quantidades e intervalos valem para 8 jogadores e diminuem com menos gente, com mínimos. Cada item tem um id, e o servidor o remove antes de entregar: dois pedidos no mesmo tick não o duplicam. `pnpm balance:outlaw` mede o resultado com os mesmos bots do jogo, que não jogam como pessoas. Serve para achar exageros, não para fechar valores.
+**Itens.** Quantidades e intervalos valem para 8 jogadores e acompanham a lotação, com mínimos e com um teto em 12. Cada item tem um id, e o servidor o remove antes de entregar: dois pedidos no mesmo tick não o duplicam. `pnpm balance:outlaw` mede o resultado com os mesmos bots do jogo, que não jogam como pessoas. Serve para achar exageros, não para fechar valores.
+
+**Tamanhos.** `outlawMap(id, size)` monta a cidade. A média é a original; a pequena usa só o centro (`narrow`), com o resto à vista e fora do alcance; a grande ganha uma rua de cada lado (`outskirts.ts`). Na grande, a sombra acompanha a câmera. `sizesFor` diz o que combina com a lotação, e é só recomendação. O servidor calcula os caminhos dos bots ao iniciar, porque fazê-lo durante uma partida pararia as salas por até meio segundo.
+
+**Telas.** Nenhuma página rola. `Fit` reduz o conteúdo quando a janela é baixa, `Paged` divide listas em páginas, e as janelas de diálogo encolhem do mesmo jeito.
 
 **Desenho.** A cidade é agrupada em poucas malhas por material. O corpo em terceira pessoa e as mãos em primeira são objetos separados. Mira, dano e placa de item se movem direto no DOM. Sair da cidade libera a cena.
 

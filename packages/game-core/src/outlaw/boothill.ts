@@ -1,17 +1,19 @@
-import type { LootKind } from '@dead-noon/shared-types';
+import type { LootKind, MapSize } from '@dead-noon/shared-types';
 import {
   closeMap,
   emptyMap,
   GROUND,
+  narrow,
   type OutlawMap,
   Plan,
-  type PropKind,
   putFence,
   putProp,
   STOREY,
   type Style,
   WALL,
 } from './plan.ts';
+import { putOutskirts, type Theme, WIDE } from './outskirts.ts';
+import type { PropKind } from './objects.ts';
 
 /**
  * The cemetery above the town, at night. An open field of graves lies in the middle, with the
@@ -332,7 +334,28 @@ function field(map: OutlawMap): void {
     map.spawns.push({ at: [x, 0, z], yaw: Math.atan2(x, z) });
 }
 
-export function buildBoothill(): OutlawMap {
+const OUTSKIRTS: Theme = {
+  styles: [
+    wood('#55606b', '#a59d8a'),
+    wood('#5b5049', '#a38f6e'),
+    { ...wood('#7d8388', '#a7a99f'), brick: true },
+    wood('#4e4a44', '#8f8268'),
+    wood('#6d5a45', '#9d8a6a'),
+  ],
+  signs: [
+    "MOURNER'S REST",
+    'THE LAST DROP',
+    'HEARSES',
+    'STONE YARD',
+    'IRON GATES',
+    'LANTERNS',
+    'SEXTON',
+    'GRAVEDIGGER',
+  ],
+  clutter: ['wagon', 'tomb', 'coffin', 'deadtree', 'grave'],
+};
+
+export function buildBoothill(size: MapSize): OutlawMap {
   const map = emptyMap('boothill', 'Boot Hill', { min: [-23, 0, -37], max: [23, 14, 37] }, { x: 0, z: -13 });
   chapel(map);
   manor(map);
@@ -340,5 +363,23 @@ export function buildBoothill(): OutlawMap {
   cabin(map);
   workshop(map);
   field(map);
+  if (size === 'small')
+    narrow(
+      map,
+      [-22.6, 0, -15],
+      [22, 14, 20],
+      [
+        [-20, -13],
+        [20, -13.4],
+        [0, 18.8],
+        [20.4, 18.8],
+        [-14.6, 18.6],
+      ],
+    );
+  if (size === 'large') {
+    map.size = size;
+    map.bounds = { min: [-WIDE, 0, -44], max: [WIDE, 14, 44] };
+    putOutskirts(map, OUTSKIRTS);
+  }
   return closeMap(map);
 }

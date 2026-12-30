@@ -1,4 +1,4 @@
-import { Button } from '@dead-noon/ui';
+import { Button, Fit } from '@dead-noon/ui';
 import type { PlayerStats } from '@dead-noon/shared-types';
 import { useEffect } from 'react';
 import { api } from '../api.ts';
@@ -40,11 +40,12 @@ export function Results({ match, onLeave }: { match: UiMatch; onLeave: () => voi
   const fastest = players.find((p) => p.stats.bestReaction === best);
 
   return (
-    <div
-      className="absolute inset-0 overflow-y-auto bg-linear-to-r from-ink/85 via-ink/45 to-transparent"
+    <Fit
+      className="bg-linear-to-r from-ink/85 via-ink/45 to-transparent"
+      inner="flex flex-col"
       data-testid="results"
     >
-      <div className="flex min-h-full max-w-lg flex-col justify-center p-8 sm:pl-14">
+      <div className="flex max-w-lg flex-1 flex-col justify-center p-8 sm:pl-14">
         <h2 className="on-scene font-display text-[clamp(3rem,8vw,6rem)] leading-none">{title}</h2>
         <p className="on-scene mt-2 text-xl">
           {match.roundReason === 'FORFEIT'
@@ -111,6 +112,6 @@ export function Results({ match, onLeave }: { match: UiMatch; onLeave: () => voi
           <p className="on-scene mt-3 text-xl font-semibold text-brass">{other.name} quer revanche.</p>
         )}
       </div>
-    </div>
+    </Fit>
   );
 }

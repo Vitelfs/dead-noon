@@ -2,22 +2,36 @@ import {
   type Actor,
   cooldownOf,
   GUNS,
+  heldBlade,
   heldGun,
+  heldId,
   isTwin,
   lookDirection,
   OUTLAW_RULES,
   reloadTimeOf,
   type World,
 } from '@dead-noon/game-core';
-import type { CharacterId, Cosmetics, GunId } from '@dead-noon/shared-types';
+import type { CharacterId, Cosmetics, HeldId } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { ArenaPalette } from '../environment/Arena.ts';
 import { type CharacterPart, characterTemplate, OUTLINE } from '../characters/buildCharacter.ts';
 import type { BoneName } from '../characters/rig.ts';
 import type { OutlawSettings } from '../../stores/settings.ts';
-import { dynamiteModel, FUSE, Gun } from './guns.ts';
-import { closeHands, gripHand, reach, supportHand } from './limbs.ts';
+import { FABRICS } from '../assets/fabrics.ts';
+import { GeometryBuilder, loft } from '../assets/GeometryBuilder.ts';
+import { characterMaterial, outlineMaterial } from '../assets/materials.ts';
+import { Blade, strokeOf } from './blades.ts';
+import {
+  DRAWS,
+  type Flourish,
+  type FlourishCue,
+  flourishCues,
+  flourishPose,
+  INSPECTIONS,
+} from './flourishes.ts';
+import { dynamiteModel, FUSE, Gun, type Held, heldModel } from './guns.ts';
+import { closeHands, gripHand, openHand, reach, supportHand } from './limbs.ts';
 
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 const bump = (k: number) => Math.sin(Math.min(1, Math.max(0, k)) * Math.PI);
@@ -38,13 +52,17 @@ export class ViewModel {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(52, 1, 0.01, 5);
   readonly sun = new THREE.DirectionalLight('#ffdcae', 3.2);
+  readonly glint = new THREE.PointLight('#fff6e0', 0, 0.6, 1.6);
   readonly fill = new THREE.HemisphereLight('#d3e0e2', '#b58a62', 2);
   /** Lit by the shot for an instant. */
   readonly flash = new THREE.PointLight('#ffb35c', 0, 3, 1.5);
   #arms: THREE.Object3D;
   #skeleton: THREE.Skeleton;
   #bones = new Map<BoneName, THREE.Bone>();
-  #gun: Gun;
+  #gun: Held;
+  /** Seconds since the blade started to move. */
+  #swung = 9;
+  #back = false;
   #mount = new THREE.Group();
   /** The second one of a pair, in the left hand. */
   #twin: Gun | null = null;
@@ -73,7 +91,7 @@ export class ViewModel {
 
   constructor(
     look: { character: CharacterId; cosmetics: Cosmetics },
-    gun: GunId,
+    gun: HeldId,
     private readonly palette: ArenaPalette,
   ) {
     this.sun.color.set(palette.sun.color);
@@ -97,10 +115,11 @@ export class ViewModel {
       if (o instanceof THREE.SkinnedMesh) o.skeleton = this.#skeleton;
     });
     for (const s of skeletons) if (s !== this.#skeleton) s.dispose();
+    for (const side of ['R', 'L'] as const) this.#sleeve(side);
     // Shoulders below and behind the eyes; the character faces +Z and the view looks to -Z.
     this.#arms.rotation.y = Math.PI;
     this.#arms.position.set(0, -1.4, 0.12);
-    this.#gun = new Gun(gun, gun === 'revolver' ? this.#finish : 'default');
+    this.#gun = heldModel(gun, this.#finish);
     this.#mount.add(this.#gun);
     this.#gun.cock();
     const cloth = new THREE.MeshStandardMaterial({ color: '#ece3cc', roughness: 0.95 });
@@ -121,10 +140,46 @@ export class ViewModel {
       this.sun,
       this.fill,
       this.flash,
+      this.glint,
     );
   }
 
   #bone = (name: BoneName) => this.#bones.get(name)!;
+
+  /** Arms end at the elbow. When they stretch, the rest of the sleeve has to be there. */
+  #sleeve(side: 'R' | 'L'): void {
+    let cuff: THREE.SkinnedMesh | null = null;
+    this.#arms.traverse((o) => {
+      if (o instanceof THREE.SkinnedMesh && o.name === (side === 'R' ? 'gunArm' : 'offArm')) cuff = o;
+    });
+    if (!cuff) return;
+    const { position, color } = (cuff as THREE.SkinnedMesh).geometry.attributes as Record<
+      string,
+      THREE.BufferAttribute
+    >;
+    let top = 0;
+    for (let i = 1; i < position!.count; i++) if (position!.getY(i) > position!.getY(top)) top = i;
+    const rim: THREE.Vector3[] = [];
+    for (let i = 0; i < position!.count; i++)
+      if (position!.getY(i) > position!.getY(top) - 0.02)
+        rim.push(new THREE.Vector3().fromBufferAttribute(position!, i));
+    const middle = new THREE.Box3().setFromPoints(rim).getCenter(new THREE.Vector3());
+    const radius = Math.max(...rim.map((p) => Math.hypot(p.x - middle.x, p.z - middle.z)));
+    const elbow = this.#bone(`foreArm${side}`).position.length();
+    const b = new GeometryBuilder({ tile: FABRICS.shirt });
+    const tone = new THREE.Color().fromBufferAttribute(color!, top);
+    const rings = [-elbow - 0.03, -elbow, -elbow * 0.4, 0.7].map((y, i) => {
+      const size = radius * [0.8, 1.02, 0.98, 0.85][i]!;
+      return { y, rx: size, rz: size };
+    });
+    b.add(loft(rings, 12), tone, { smooth: 1 });
+    const geometry = b.build();
+    const sleeve = new THREE.Mesh(geometry, characterMaterial);
+    sleeve.add(new THREE.Mesh(geometry, outlineMaterial));
+    this.#sleeves.push(geometry);
+    this.#bone(`upperArm${side}`).add(sleeve);
+  }
+  #sleeves: THREE.BufferGeometry[] = [];
 
   fire(left = false): void {
     this.#sinceShot = 0;
@@ -142,6 +197,38 @@ export class ViewModel {
   fuse(target: THREE.Camera, out: THREE.Vector3): THREE.Vector3 | null {
     if (!this.#stick.visible) return null;
     return this.#seen(target, this.#stick.localToWorld(out.copy(FUSE)));
+  }
+
+  /** What the hand is doing with the blade for the pleasure of it, and for how many seconds. */
+  #flourish: Flourish | null = null;
+  #played = 0;
+  /** Fingers that let go of the blade while it turns, and the one that it turns around. */
+  #open = 0;
+  #hook = 0;
+  /** From 0 to 1 while the light runs along the steel. */
+  #shine = 1;
+  onFlourish: (cue: FlourishCue) => void = () => {};
+
+  /** A closer look at the blade in hand. It only happens on this screen. */
+  inspect(): void {
+    const busy = (this.#flourish && this.#played < 0.4) || this.#swung < 0.3;
+    if (this.#gun instanceof Blade && !busy) this.#begin(INSPECTIONS[this.#gun.model]);
+  }
+
+  /** Any of them but the last one. */
+  #begin(options: readonly Flourish[] = []): void {
+    const fresh = options.filter((o) => options.length === 1 || o !== this.#last);
+    this.#flourish = fresh[Math.floor(Math.random() * fresh.length)] ?? null;
+    this.#last = this.#flourish ?? this.#last;
+    this.#played = 0;
+  }
+  #last: Flourish | null = null;
+
+  /** The blade starts to move. A stab in the back is another movement. */
+  swing(back: boolean): void {
+    this.#flourish = null;
+    this.#swung = 0;
+    this.#back = back;
   }
 
   /** One of the hands leaves the gun for a moment to take something. */
@@ -182,14 +269,23 @@ export class ViewModel {
     this.#time += dt;
     this.#sinceShot += dt;
     const config = heldGun(a);
-    if (this.#gun.gun !== config.id) {
+    const blade = heldBlade(a);
+    // Anything else that the hands have to do comes first.
+    if (a.toss > 0 || a.heal > 0 || a.roll > 0 || a.vault > 0 || a.climbing) this.#flourish = null;
+    this.#swung += dt;
+    if (this.#gun.model !== heldId(a)) {
       this.#gun.removeFromParent();
-      this.#gun = new Gun(config.id, config.id === 'revolver' ? this.#finish : 'default');
+      this.#gun = heldModel(heldId(a), this.#finish);
+      this.#swung = 9;
+      this.#open = this.#hook = 0;
+      this.#begin(blade ? DRAWS[blade.id] : []);
+      this.#away.fill(0);
+      this.#pace.fill(0);
       this.#mount.add(this.#gun);
       this.#gun.cock();
     }
     const pair = isTwin(a);
-    if (this.#twin && (!pair || this.#twin.gun !== config.id)) {
+    if (this.#twin && (!pair || this.#twin.model !== config.id)) {
       this.#twin.removeFromParent();
       this.#twin = null;
     }
@@ -236,7 +332,7 @@ export class ViewModel {
 
     const aim = this.#aim * (1 - this.#near);
     const hip = 1 - aim;
-    const heavy = config.recoil / 0.05;
+    const heavy = blade ? 0 : config.recoil / 0.05;
     const long = gun.long && !pair;
     const run = this.#run;
     const bob = Math.min(1, pace / PACE) * amount * (1 - aim * 0.85);
@@ -293,11 +389,12 @@ export class ViewModel {
     angle.x -= this.#kick * 0.16 * Math.min(2, heavy);
 
     // Bringing the gun up
-    const equip = smooth(a.equip / config.equipTime);
+    const equip = smooth(a.equip / (blade ?? config).equipTime);
     place.y -= equip * 0.32;
     angle.x += equip * 0.8;
 
-    this.#handle(a, gun, dt);
+    if (gun instanceof Gun) this.#handle(a, gun, dt);
+    else this.#wield(gun, dt);
     this.#pair(a, dt);
     this.#hands(a, gun, dt, amount);
     gun.update(dt);
@@ -319,12 +416,95 @@ export class ViewModel {
     twin.visible = this.#twinAway < 0.9;
   }
 
+  /** Upright in the fist and leaning ahead, until it is used. */
+  #wield(blade: Blade, dt: number): void {
+    const place = this.#mount.position;
+    const angle = this.#mount.rotation;
+    this.#tilt += (0 - this.#tilt) * ease(10, dt);
+    this.#shell.visible = false;
+    this.#supportAt.copy(blade.support);
+    this.#free += ((this.#grab > 0 ? 1 : 0) - this.#free) * ease(16, dt);
+    if (this.#grab > 0) {
+      this.#grab += dt / 0.4;
+      if (this.#grab >= 1) this.#grab = 0;
+      this.#supportAt.lerp(new THREE.Vector3(0.2, -0.12, 0.55), bump(this.#grab));
+    }
+    const big = blade.model === 'axe' || blade.model === 'machete' ? 1 : 0;
+    place.x += 0.02;
+    place.y += 0.055 - big * 0.02;
+    place.z += 0.06;
+    angle.x += 0.55 - big * 0.12 - this.#run * 0.35;
+    angle.y += 0.28;
+    angle.z += 0.1;
+    this.#look(blade, dt);
+    const s = strokeOf(blade.model, this.#back, this.#swung);
+    if (!s) return;
+    place.x += s.right;
+    place.y += s.up;
+    place.z -= s.ahead * 0.75;
+    angle.x += s.tip;
+    angle.z += s.lean;
+  }
+
+  /** How far the hand is from where it rests, and how fast it goes: three metres and three angles. */
+  #away = [0, 0, 0, 0, 0, 0];
+  #pace = [0, 0, 0, 0, 0, 0];
+
+  /** The hand follows the inspection as if on a spring, so it never starts, stops or breaks off at once. */
+  #look(blade: Blade, dt: number): void {
+    const before = this.#played;
+    this.#played += dt;
+    const flourish = this.#flourish;
+    const pose = flourish && flourishPose(flourish, this.#played);
+    if (!pose) this.#flourish = null;
+    blade.play(pose, flourish?.pivot ?? 0, dt);
+    const grip = pose?.grip ?? 'firm';
+    // Fingers make way for a handle that comes round, and close on it when it arrives.
+    const swinging = pose && [pose.steel, pose.handle].some((k) => k > 0.08 && k < 0.92);
+    const open = grip !== 'firm' ? 1 : swinging ? 0.6 : 0;
+    this.#open += (open - this.#open) * ease(open ? 20 : 30, dt);
+    this.#hook += ((grip === 'finger' ? 1 : 0) - this.#hook) * ease(22, dt);
+    for (const cue of flourish ? flourishCues(flourish, before, this.#played) : []) {
+      this.onFlourish(cue);
+      const heavy = blade.model === 'axe' || blade.model === 'machete' ? 1.7 : 1;
+      if (cue === 'show') this.#shine = 0;
+      if (cue === 'spin') this.#pace[1]! += 0.2 * heavy;
+      if (cue === 'catch') {
+        this.#pace[1]! -= 0.5 * heavy;
+        this.#pace[3]! += 1.1 * heavy;
+      }
+      if (cue === 'clack') this.#pace[3]! += 0.7;
+      if (cue === 'open') this.#pace[5]! += 1.6;
+    }
+    // A light that runs from the guard to the point, so that the steel shines when it is shown.
+    this.#shine = Math.min(1, this.#shine + dt / 0.6);
+    this.glint.intensity = Math.sin(this.#shine * Math.PI) * 0.5;
+    this.glint.position.set(-0.06, 0.04 + this.#shine * blade.muzzle.position.y, 0.05);
+    const { position, rotation } = this.#mount;
+    const rest = [position.x, position.y, position.z, rotation.x, rotation.y - Math.PI, rotation.z];
+    // An attack does not wait for the hand to come back.
+    const firm = this.#swung < 0.6 ? 34 : 19;
+    // Small steps, because springs run away on slow computers.
+    const steps = Math.ceil(dt / 0.008);
+    const h = dt / Math.max(1, steps);
+    for (let i = 0; i < 6; i++) {
+      const goal = pose ? pose.look[i + 1]! - rest[i]! : 0;
+      for (let n = 0; n < steps; n++) {
+        this.#pace[i]! += ((goal - this.#away[i]!) * firm * firm - this.#pace[i]! * 1.5 * firm) * h;
+        this.#away[i]! += this.#pace[i]! * h;
+      }
+    }
+    const [x, y, z, tip, turn, lean] = this.#away as [number, number, number, number, number, number];
+    position.set(position.x + x, position.y + y, position.z + z);
+    rotation.set(rotation.x + tip, rotation.y + turn, rotation.z + lean);
+  }
+
   #supportAt = new THREE.Vector3();
   #free = 0;
 
   /** What each kind of gun does between shots and while it is loaded. */
   #handle(a: Actor, gun: Gun, dt: number): void {
-    const config = GUNS[gun.gun];
+    const config = GUNS[gun.model];
     const place = this.#mount.position;
     const angle = this.#mount.rotation;
     let open = 0;
@@ -403,7 +583,7 @@ export class ViewModel {
   #tilt = 0;
   #heal = 0;
 
-  #hands(a: Actor, gun: Gun, dt: number, motion: number): void {
+  #hands(a: Actor, gun: Held, dt: number, motion: number): void {
     this.#heal += ((a.heal > 0 ? 1 : 0) - this.#heal) * ease(10, dt);
     const heal = this.#heal;
     if (heal > 0.01) {
@@ -419,7 +599,11 @@ export class ViewModel {
     this.scene.updateMatrixWorld(true);
     const twin = this.#twin;
     const long = gun.long && !twin;
-    closeHands(this.#bone, 62, long ? 38 + this.#free * 18 : 58);
+    const closed = long ? 38 + this.#free * 18 : 58;
+    closeHands(this.#bone, 62 - this.#open * 46, closed * (1 - Math.min(1, bump(this.#push) * 1.6) * 0.85));
+    // The blade turns around this one, so it stays bent while the others are out of the way.
+    if (this.#open > 0.01)
+      this.#bone('indexR').rotation.z = (38 - this.#open * 26 + this.#hook * 44) * (Math.PI / 180);
     const grip = gripHand(gun, this.#bone);
     if (heal > 0.01) {
       const wrist = new THREE.Vector3(0.13, -0.15, -0.4);
@@ -454,6 +638,13 @@ export class ViewModel {
       this.#push = Math.max(0, this.#push - dt / 0.42);
       const k = bump(this.#push);
       support.wrist.lerp(new THREE.Vector3(-0.1, -0.17, -0.5), k);
+      support.hand.slerp(PALM, k);
+    }
+    const stab = this.#back && gun instanceof Blade ? strokeOf(gun.model, true, this.#swung) : null;
+    if (stab) {
+      // The other hand holds them still by the shoulder.
+      const k = Math.min(1, Math.max(0, stab.ahead + 0.02) * 4);
+      support.wrist.lerp(new THREE.Vector3(-0.17, -0.13, -0.52), k);
       support.hand.slerp(PALM, k);
     }
     this.#stick.visible = false;
@@ -506,6 +697,7 @@ export class ViewModel {
 
   dispose(): void {
     this.#skeleton.dispose();
+    for (const g of this.#sleeves) g.dispose();
     for (const mesh of [this.#roll, this.#shell]) {
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();
@@ -518,7 +710,7 @@ const LEFT_ELBOW = new THREE.Vector3(-0.6, -0.8, 0.1);
 /** Out of the picture. */
 const AWAY = new THREE.Vector3(-0.3, -0.55, -0.1);
 const RUNNING = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.75, 0.25, 0.1));
-const PALM = new THREE.Quaternion().setFromEuler(new THREE.Euler(-2.7, 0, -0.25));
+const PALM = openHand(-1);
 const HOLDING = new THREE.Quaternion().setFromEuler(new THREE.Euler(-2.5, 0.3, -0.35));
 const THROWN = new THREE.Quaternion().setFromEuler(new THREE.Euler(-1.5, 0.2, -0.2));
 /** From the direction of the fingers to that of what the fist closes on. */

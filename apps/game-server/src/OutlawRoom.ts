@@ -1,20 +1,16 @@
 import { randomInt } from 'node:crypto';
-import { type Client, CloseCode, Room } from '@colyseus/core';
-import {
-  OUTLAW_MAX_PLAYERS,
-  OUTLAW_TICK_RATE,
-  OutlawEngine,
-  type OutlawEngineOptions,
-  packActor,
-} from '@dead-noon/game-core';
+import { type Client, CloseCode, Room, ServerError } from '@colyseus/core';
+import { OUTLAW_TICK_RATE, OutlawEngine, type OutlawEngineOptions, packActor } from '@dead-noon/game-core';
 import {
   CLOCK,
   clockRequestSchema,
   EVENT,
+  KICKED,
   OUTLAW_BOT,
   OUTLAW_CHARACTER,
   OUTLAW_GUN,
   OUTLAW_INPUT,
+  OUTLAW_KICK,
   OUTLAW_READY,
   OUTLAW_SELF,
   OUTLAW_SETTINGS,
@@ -23,6 +19,7 @@ import {
   outlawCharacterSchema,
   outlawGunSchema,
   outlawInputSchema,
+  outlawKickSchema,
   outlawReadySchema,
   outlawSettingsSchema,
   outlawTeamSchema,
@@ -51,11 +48,13 @@ interface Session {
   input: RateLimiter;
   actions: RateLimiter;
   invalid: number;
+  account: string | null;
+  /** Gives up the seat that is kept for a lost connection. */
+  release: (() => void) | null;
 }
 
-/** A town with up to eight outlaws. It shares nothing with the duel rooms but the plumbing. */
+/** A town with as many outlaws as its host decides. It shares nothing with the duel rooms but the plumbing. */
 export class OutlawRoom extends Room<{ state: OutlawState; metadata: RoomMetadata }> {
-  override maxClients = OUTLAW_MAX_PLAYERS;
   override patchRate = 33;
   override maxMessagesPerSecond = 200;
   override state = new OutlawState();
@@ -65,6 +64,8 @@ export class OutlawRoom extends Room<{ state: OutlawState; metadata: RoomMetadat
   protected engine!: OutlawEngine;
   #sessions = new Map<string, Session>();
   #lock = new RoomLock();
+  /** Accounts that the host sent away. They do not come back to this room. */
+  #banned = new Set<string>();
   #simulated = 0;
   #seenPhase: OutlawPhase = 'LOBBY';
   #lastPhaseChange = 0;
@@ -80,10 +81,13 @@ export class OutlawRoom extends Room<{ state: OutlawState; metadata: RoomMetadat
       ...(outlaw && { settings: outlaw }),
     });
     const announce = () =>
-      this.setMetadata({
-        title: title || `Cidade de ${readEntrant(options).name}`,
-        locked: this.#lock.locked,
-        outlaw: this.engine.settings,
+      this.setMatchmaking({
+        maxClients: this.engine.settings.players,
+        metadata: {
+          title: title || `Cidade de ${readEntrant(options).name}`,
+          locked: this.#lock.locked,
+          outlaw: this.engine.settings,
+        },
       });
     await announce();
 
@@ -107,10 +111,11 @@ export class OutlawRoom extends Room<{ state: OutlawState; metadata: RoomMetadat
     this.#on(OUTLAW_GUN, 'actions', outlawGunSchema, (client, { gun }) =>
       this.engine.chooseGun(client.sessionId, gun),
     );
-    this.#on(OUTLAW_BOT, 'actions', outlawBotSchema, (client, order) => {
-      const now = performance.now();
-      if ('level' in order) this.engine.addBot(client.sessionId, order.level, now);
-      else this.engine.removeBot(client.sessionId, order.remove, now);
+    this.#on(OUTLAW_BOT, 'actions', outlawBotSchema, (client, { level }) =>
+      this.engine.addBot(client.sessionId, level, performance.now()),
+    );
+    this.#on(OUTLAW_KICK, 'actions', outlawKickSchema, (client, { id }) => {
+      if (this.engine.kick(client.sessionId, id, performance.now())) this.#sendAway(id);
     });
     this.#on(CLOCK, 'actions', clockRequestSchema, (client, { c }) =>
       client.send(CLOCK, { c, s: performance.now() }),
@@ -154,11 +159,14 @@ export class OutlawRoom extends Room<{ state: OutlawState; metadata: RoomMetadat
 
   override onJoin(client: Client, options: unknown): void {
     const { name, character, account } = readEntrant(options);
+    if (account && this.#banned.has(account.userId)) throw new ServerError(KICKED, 'Expulso desta sala');
     this.#sessions.set(client.sessionId, {
       latency: new LatencyMeter(),
       input: new RateLimiter(70, 30),
       actions: new RateLimiter(15, 25),
       invalid: 0,
+      account: account?.userId ?? null,
+      release: null,
     });
     this.engine.addPlayer(
       { id: client.sessionId, name, character, cosmetics: account?.cosmetics },
@@ -168,19 +176,36 @@ export class OutlawRoom extends Room<{ state: OutlawState; metadata: RoomMetadat
   }
 
   override onDrop(client: Client): void {
+    const session = this.#sessions.get(client.sessionId);
+    // Whoever was sent away has no seat to come back to.
+    if (!session) return;
     this.engine.setConnected(client.sessionId, false);
-    this.#sessions.get(client.sessionId)?.latency.reset();
+    session.latency.reset();
     // The body stays in the street meanwhile: pulling the plug saves nobody.
-    this.allowReconnection(client, this.reconnectWindowS).catch(() => {});
+    const seat = this.allowReconnection(client, this.reconnectWindowS);
+    session.release = () => seat.reject(new ServerError(KICKED, 'Expulso desta sala'));
+    seat.catch(() => {});
   }
 
   override onReconnect(client: Client): void {
     this.engine.setConnected(client.sessionId, true);
+    const session = this.#sessions.get(client.sessionId);
+    if (session) session.release = null;
   }
 
   override onLeave(client: Client): void {
     this.engine.removePlayer(client.sessionId, performance.now());
     this.#sessions.delete(client.sessionId);
+  }
+
+  #sendAway(id: string): void {
+    const session = this.#sessions.get(id);
+    // Bots have no session.
+    if (!session) return;
+    this.#sessions.delete(id);
+    if (session.account) this.#banned.add(session.account);
+    session.release?.();
+    this.clients.getById(id)?.leave(KICKED);
   }
 
   /** Fixed steps, however irregular the timer of the process is. */

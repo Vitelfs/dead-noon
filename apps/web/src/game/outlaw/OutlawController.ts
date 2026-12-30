@@ -1,6 +1,7 @@
 import {
   ACT,
   type Actor,
+  type BodyAt,
   BUTTON,
   capacityOf,
   type Command,
@@ -8,11 +9,17 @@ import {
   cooldownOf,
   createWorld,
   doorCentre,
+  DOORS,
   findTarget,
   firedLeft,
   gunIn,
+  heldBlade,
   heldGun,
+  heldId,
+  isBehind,
   isTwin,
+  LOADOUT_GUNS,
+  MELEES,
   OUTLAW_DT,
   rankOutlaws,
   OUTLAW_RULES as RULES,
@@ -22,34 +29,39 @@ import {
   reloadTimeOf,
   reserveOf,
   roundsIn,
+  PANES,
+  reachBody,
   spreadOf,
   stepActor,
+  stepWaiting,
+  supplySolid,
   type World,
   zoomOf,
 } from '@dead-noon/game-core';
 import {
   type BotLevel,
   type CharacterId,
-  GUN_IDS,
   type GunId,
+  type HeldId,
+  MELEE_IDS,
   type OutlawEvent,
-  type OutlawMapId,
   type OutlawMatchSettings,
   type OutlawPlayer,
   type OutlawSnapshot,
   type Point,
   POSE,
+  type Surface,
 } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { useMatch } from '../../stores/match.ts';
-import { type OutlawUi, outlawElements, useOutlaw } from '../../stores/outlaw.ts';
+import { type News, type OutlawUi, outlawElements, useOutlaw } from '../../stores/outlaw.ts';
 import type { Settings } from '../../stores/settings.ts';
 import type { AudioSystem } from '../audio/AudioSystem.ts';
 import type { GameView } from '../core/GameView.ts';
 import { FpsInput } from '../input/FpsInput.ts';
 import type { OutlawSession, SelfState } from '../networking/OutlawSession.ts';
 import { Avatar, type AvatarState } from './Avatar.ts';
-import { dynamiteModel, FUSE, lootModel } from './guns.ts';
+import { dynamiteModel, FUSE, lootModel, supplyModel } from './guns.ts';
 import { Nametags } from './Nametags.ts';
 import { ShotEffects } from './ShotEffects.ts';
 import { Town } from './Town.ts';
@@ -58,9 +70,26 @@ import { STRIDE, ViewModel } from './ViewModel.ts';
 /** Commands travel in pairs: half the messages, 17 ms more at worst. */
 const TICKS_PER_MESSAGE = 2;
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
+/** Voices of the ones who are not men of a middle voice. */
+const VOICES: Partial<Record<CharacterId, number>> = {
+  cowgirl: 1.28,
+  soldadera: 1.2,
+  widow: 1.32,
+  blacksmith: 0.86,
+  undertaker: 0.9,
+};
 /** The network rounds nothing, but shorter numbers keep the messages small. */
 const round = (v: number) => Math.round(v * 1e4) / 1e4;
 const v = new THREE.Vector3();
+const bodyOf = ({ x, y, z, yaw, eye, pose }: AvatarState): BodyAt => ({
+  x,
+  y,
+  z,
+  yaw,
+  eye,
+  pose,
+  speed: 0,
+});
 
 interface Sample extends AvatarState {
   t: number;
@@ -72,6 +101,9 @@ interface Other {
   shown: AvatarState;
   alive: boolean;
   reloadClick: number;
+  voice: number;
+  /** Nobody complains twice in the same breath. */
+  silent: number;
 }
 
 /** One match of Outlaw on this page: input, prediction, what others do, picture and sound. */
@@ -88,6 +120,7 @@ export class OutlawController {
 
   #snapshot: OutlawSnapshot | null = null;
   #others = new Map<string, Other>();
+  #castShadows = false;
   #items = new Map<number, THREE.Object3D>();
   #sticks = new Map<number, THREE.Object3D>();
   #tags = new Nametags();
@@ -131,11 +164,20 @@ export class OutlawController {
   ) {
     this.#settings = settings;
     this.input = new FpsInput(canvas, settings, lock);
+    this.input.onInspect = () => {
+      if (this.#alive && this.playing) this.#hands?.inspect();
+    };
     this.input.onScores = (scores) => useOutlaw.setState({ scores });
-    this.input.otherSlot = () => (this.#me.slot ? BUTTON.slot1 : BUTTON.slot2);
+    this.input.nextSlot = (step) => {
+      const slots = [BUTTON.slot1, BUTTON.slot2, BUTTON.slot3];
+      // The second place may be empty.
+      const next = (from: number) => (from + step + 3) % 3;
+      const to = next(this.#me.slot);
+      return slots[to < 2 && !gunIn(this.#me, to) ? next(to) : to]!;
+    };
     this.input.pick = (n) => {
       const choosing = this.playing && (!this.#alive || this.#snapshot?.phase === 'COUNTDOWN');
-      const gun = GUN_IDS[n - 1];
+      const gun = [...LOADOUT_GUNS, ...MELEE_IDS][n - 1];
       if (!choosing || !gun) return false;
       this.chooseGun(gun);
       return true;
@@ -161,12 +203,15 @@ export class OutlawController {
 
   #disposed = false;
   /** Builds the town that the room chose. Until then the page shows that it is on the way. */
-  #enter(map: OutlawMapId): void {
+  #enter({ map, size }: OutlawMatchSettings): void {
     this.#town?.dispose();
     for (const model of this.#items.values()) model.removeFromParent();
     this.#items.clear();
     this.#sticks.clear();
-    this.#map = outlawMap(map);
+    this.#supply?.model.removeFromParent();
+    this.#supply = null;
+    this.audio.ground = map === 'dustfall' || map === 'redmesa' ? 'sand' : 'earth';
+    this.#map = outlawMap(map, size);
     this.#world = createWorld(this.#map);
     const town = (this.#town = new Town(this.#map));
     town.onKnock = (door, open, strength) => {
@@ -242,6 +287,9 @@ export class OutlawController {
       this.#died = null;
       this.#offset.set(0, 0, 0);
       this.#me = actor;
+      // What was pressed while lying there belongs to the life before.
+      this.input.forget();
+      this.#cycle = null;
       this.#remember();
       useOutlaw.setState({ nemesis: null });
       return;
@@ -265,18 +313,24 @@ export class OutlawController {
   }
 
   #simulate(a: Actor, command: Command): number {
-    const waiting = this.#snapshot?.phase !== 'PLAYING';
-    const acts = stepActor(a, waiting ? { ...command, buttons: 0 } : command, this.#world, RULES);
+    if (this.#snapshot?.phase !== 'PLAYING') {
+      stepWaiting(a, command, this.#world, RULES);
+      return 0;
+    }
+    const acts = stepActor(a, command, this.#world, RULES);
     if (acts & ACT.shot) recoilOf(a);
     return acts;
   }
 
   #receive(s: OutlawSnapshot): void {
     const before = this.#snapshot;
-    if (before?.settings.map !== s.settings.map) this.#enter(s.settings.map);
+    if (before?.settings.map !== s.settings.map || before.settings.size !== s.settings.size)
+      this.#enter(s.settings);
     this.#snapshot = s;
     this.#syncDoors(s.doors, before === null || s.phase === 'COUNTDOWN');
+    this.#syncBroken(s.broken);
     this.#syncItems(s);
+    this.#syncSupply(s);
     for (const p of s.players) this.#syncPlayer(p, s.time);
     for (const [id, other] of this.#others) {
       if (s.players.some((p) => p.id === id)) continue;
@@ -297,6 +351,7 @@ export class OutlawController {
       for (const o of this.#others.values()) if (!o.avatar.alive) o.avatar.revive();
     }
     if (s.phase === 'PLAYING' && from) audio.bell(0);
+    if (s.phase !== 'PLAYING') useOutlaw.setState({ news: null });
     if (s.phase === 'ENDED' || s.phase === 'LOBBY') {
       for (const o of this.#others.values()) if (!o.avatar.alive) o.avatar.revive();
       this.#died = null;
@@ -327,6 +382,65 @@ export class OutlawController {
       this.#pushDoor({ x, y, z });
     }
   }
+
+  #syncBroken(ids: readonly number[]): void {
+    const { broken } = this.#world;
+    if (ids.length === broken.size && ids.every((id) => broken.has(id))) return;
+    broken.clear();
+    for (const id of ids) broken.add(id);
+    this.#town?.setBroken(broken);
+  }
+
+  /** The crate that is on its way or already there. */
+  #supply: { id: number; model: THREE.Group; age: number; puff: number } | null = null;
+
+  #syncSupply(s: OutlawSnapshot): void {
+    const crate = s.supplies[0];
+    if (this.#supply && this.#supply.id !== crate?.id) {
+      this.#supply.model.removeFromParent();
+      this.#supply = null;
+    }
+    // In the way of people from the moment that the server puts it there.
+    this.#world.extra = crate && s.time >= crate.landsAt ? supplySolid(crate) : null;
+    if (!crate || this.#supply) return;
+    const model = supplyModel();
+    model.position.set(crate.x, crate.y, crate.z);
+    model.visible = false;
+    this.#supply = { id: crate.id, model, age: s.time > crate.landsAt ? 9 : 0, puff: 0 };
+    this.#scene.add(model);
+  }
+
+  /** Red smoke while it is expected, the fall, and the lid that gives in to whoever is on it. */
+  #moveSupply(dt: number): void {
+    const crate = this.#snapshot?.supplies[0];
+    if (!crate || !this.#supply || !this.playing) return;
+    const { model } = this.#supply;
+    const left = (crate.landsAt - this.session.clock.now()) / 1000;
+    if ((this.#supply.puff -= dt) <= 0) {
+      this.#supply.puff = left > 0 ? 0.07 : 0.3;
+      this.#effects.signal(v.set(crate.x + (left > 0 ? 0 : 0.6), crate.y + 0.1, crate.z).clone());
+    }
+    model.visible = left < 0.7;
+    if (!model.visible) return;
+    const fall = Math.max(0, left);
+    model.position.y = crate.y + 4.9 * ((0.7 + 0.35) ** 2 - (0.7 + 0.35 - fall) ** 2) * 1.6;
+    if (fall === 0 && this.#supply.age === 0) {
+      this.#supply.age = 1;
+      const at = model.position.clone();
+      this.#effects.scuff(at, 3);
+      this.audio.from(at, 9, () => {
+        this.audio.shatter();
+        this.audio.knock(true, 1);
+      });
+    }
+    const before = this.#pried;
+    this.#pried = crate.progress;
+    const lid = model.children[1]!;
+    lid.rotation.x = -crate.progress * 0.55 - (crate.by ? Math.abs(Math.sin(this.#time * 9)) * 0.06 : 0);
+    if (crate.by && Math.floor(before * 5) < Math.floor(crate.progress * 5 + 1e-6))
+      this.audio.from(model.position, 3, () => this.audio.pry());
+  }
+  #pried = 0;
 
   /** Whoever is at the door is who moved it. */
   #pushDoor(at: { x: number; y: number; z: number }): void {
@@ -367,7 +481,17 @@ export class OutlawController {
       const avatar = new Avatar(p);
       avatar.setTeam(p.team);
       avatar.floor = (x, y, z) => this.#world.floor(x, z, 0.1, y);
-      other = { avatar, look, samples: [], shown: { ...p }, alive: true, reloadClick: 0 };
+      other = {
+        avatar,
+        look,
+        samples: [],
+        shown: { ...p },
+        alive: true,
+        reloadClick: 0,
+        voice: 1,
+        silent: 0,
+      };
+      other.voice = VOICES[p.character] ?? 0.94 + (p.character.length % 4) * 0.04;
       this.#others.set(p.id, other);
       this.#scene.add(avatar);
       const { shown } = other;
@@ -403,11 +527,69 @@ export class OutlawController {
         this.#hurtFrom = e;
         this.#shake = Math.min(1, this.#shake + 0.35 + e.damage / 90);
         audio.hurt();
+        this.#complain(this.#others.get(this.session.localId), 0.4);
+        return;
+      case 'SWING':
+        // The own hands did it before asking.
+        if (!mine) {
+          const other = this.#others.get(e.playerId);
+          other?.avatar.swing(e.back);
+          if (other) audio.from(other.shown, 3, () => audio.swing(e.tool));
+        }
+        return;
+      case 'STRIKE': {
+        const at = new THREE.Vector3(...e.impact.at);
+        const { surface } = e.impact;
+        const from = mine ? this.#camera.position : (this.#others.get(e.playerId)?.shown ?? at);
+        const direction = v
+          .set(at.x - from.x, 0, at.z - from.z)
+          .normalize()
+          .clone();
+        this.#effects.impact(e.impact, direction);
+        const { back } = this.#stab;
+        audio.from(at, 3, () =>
+          surface === 'body' ? audio.cut(mine && back) : surface === 'none' ? undefined : audio.chop(surface),
+        );
+        if (surface === 'body') this.#struck(at);
+        else if (mine) this.#shake = Math.min(1, this.#shake + 0.2);
+        return;
+      }
+      case 'WANTED': {
+        const who = this.#snapshot?.players.find((p) => p.id === e.playerId);
+        if (!who) return;
+        audio.wanted();
+        this.#report({ kind: 'wanted', name: who.name, mine, bounty: e.bounty });
+        return;
+      }
+      case 'SUPPLY':
+        if (e.state === 'coming') {
+          audio.announce();
+          this.#report({ kind: 'supply', name: '', mine: false, rare: false });
+        } else {
+          const at = this.#supply?.model.position ?? this.#camera.position;
+          audio.from(at, 6, () => audio.shatter());
+          this.#effects.shatter(
+            [at.x - 0.45, at.y, at.z - 0.3],
+            [at.x + 0.45, at.y + 0.5, at.z + 0.3],
+            'wood',
+          );
+          const name = this.#snapshot?.players.find((p) => p.id === e.playerId)?.name ?? '';
+          this.#report({ kind: 'opened', name, mine, rare: e.rare });
+        }
         return;
       case 'KILL':
         return this.#killed(e);
       case 'BLAST':
         return this.#blast(e);
+      case 'BREAK': {
+        const solid = this.#solidOf(e.object);
+        if (!solid) return;
+        const { min, max, surface } = solid;
+        this.#effects.shatter(min, max, surface);
+        const at = { x: (min[0] + max[0]) / 2, y: (min[1] + max[1]) / 2, z: (min[2] + max[2]) / 2 };
+        audio.from(at, 5, () => (surface === 'glass' ? audio.glass() : audio.shatter()));
+        return;
+      }
       case 'PICKUP':
         this.#hands?.grab();
         audio.pickup(e.kind);
@@ -418,6 +600,7 @@ export class OutlawController {
           {
             full: 'Você não consegue levar mais',
             'last-gun': 'É a sua única arma',
+            blade: 'A arma branca fica com você',
             blocked: 'Tem alguém na porta',
           }[e.reason],
         );
@@ -430,6 +613,47 @@ export class OutlawController {
         audio.from({ x, y, z }, 2, () => (e.sound === 'drop' ? audio.clank() : audio.leather()));
       }
     }
+  }
+
+  /** Where a breakable thing stands, so that its pieces come from there. */
+  #solidOf(id: number): { min: Point; max: Point; surface: Surface } | undefined {
+    const door = this.#map.doors.find((d) => DOORS + d.id === id);
+    if (door) {
+      const [x, y, z] = doorCentre(door, (this.#world.doors & (1 << door.id)) !== 0);
+      const [w, d] = door.along[0] ? [door.width / 2, 0.06] : [0.06, door.width / 2];
+      const surface = door.style === 'wood' ? 'wood' : 'metal';
+      return { min: [x - w, door.hinge[1], z - d], max: [x + w, y + door.height / 2, z + d], surface };
+    }
+    const pane = this.#map.panes[id - PANES];
+    if (!pane) return this.#map.solids.find((s) => s.object === id);
+    const [x, y, z] = pane.at;
+    const [w, d] = pane.axis === 'x' ? [pane.width / 2, 0.05] : [0.05, pane.width / 2];
+    return { min: [x - w, y, z - d], max: [x + w, y + pane.height, z + d], surface: 'glass' };
+  }
+
+  #complain(who: Other | undefined, gain: number): void {
+    if (!who || this.#time < who.silent) return;
+    who.silent = this.#time + 0.7;
+    this.audio.pain(who.voice, gain);
+  }
+
+  /** Whoever stands where a body was hit shows and says so. */
+  #struck(at: THREE.Vector3): void {
+    for (const [id, o] of this.#others) {
+      if (!o.alive || id === this.session.localId) continue;
+      if (Math.hypot(o.shown.x - at.x, o.shown.z - at.z) > 1 || Math.abs(o.shown.y + 1 - at.y) > 1.6)
+        continue;
+      o.avatar.flinch();
+      this.audio.from(o.shown, 3.4, () => this.#complain(o, 0.6));
+      return;
+    }
+  }
+
+  /** News for the whole town, on the top of the screen. */
+  #report(
+    news: Omit<Extract<News, { kind: 'wanted' }>, 'id'> | Omit<Extract<News, { rare: boolean }>, 'id'>,
+  ): void {
+    useOutlaw.setState({ news: { ...news, id: performance.now() } });
   }
 
   #say(text: string): void {
@@ -459,21 +683,23 @@ export class OutlawController {
     }
     let passed = false;
     let struck = 0;
+    let drawn = 0;
     for (const [i, impact] of e.impacts.entries()) {
       const at = new THREE.Vector3(...impact.at);
       const direction = at.clone().sub(from).normalize();
-      // Point blank there is nothing to see fly.
-      if (i < 5 && at.distanceTo(muzzle) > 2.5) this.#effects.tracer(muzzle, at);
-      const d: Point = [direction.x, direction.y, direction.z];
-      const wall = impact.surface === 'body' ? null : this.#world.raycast(e.from, d, 170);
-      this.#effects.impact(impact, wall ? new THREE.Vector3(...wall.normal) : direction, direction);
+      // Point blank there is nothing to see fly, and what was gone through is not where it ended.
+      if (!impact.through && drawn++ < 5 && at.distanceTo(muzzle) > 2.5) this.#effects.tracer(muzzle, at);
+      this.#effects.impact(impact, direction);
       if (impact.surface === 'body') {
-        if (struck++ === 0) audio.from(at, 3, () => audio.impact(true));
+        if (struck++ === 0) {
+          audio.from(at, 3, () => audio.impact(true));
+          this.#struck(at);
+        }
       } else if (impact.surface !== 'none' && i < 3) {
         const { surface } = impact;
         audio.from(at, 2.2, () => audio.strike(surface));
       }
-      if (mine || passed) continue;
+      if (mine || passed || impact.through) continue;
       // Close to the ear, without having hit.
       const ear = this.#camera.position;
       const along = ear.clone().sub(from).dot(direction);
@@ -501,25 +727,37 @@ export class OutlawController {
       avatar.position.set(shown.x, shown.y, shown.z);
       avatar.rotation.y = shown.yaw + Math.PI;
       avatar.visible = true;
-      avatar.die(direction, e.gun === 'dynamite' ? this.#thrown(shown, direction) : null);
+      const blown = e.gun === 'dynamite' || e.gun === 'keg';
+      avatar.die(direction, blown ? this.#thrown(shown, direction) : null);
       const at = avatar.position.clone();
       const { gore } = this.#effects.effects;
       avatar.sever(e.severed, direction, gore);
       this.#effects.scuff(at, 1.5);
       if (gore.enabled) {
         const chest = at.clone().setY(at.y + shown.eye * 0.75);
-        gore.spray(chest, direction, e.gun === 'dynamite' ? 3 : 1.2);
+        gore.spray(chest, direction, blown ? 3 : e.backstab ? 2 : 1.2);
         gore.pool(at, e.severed.length ? 0.85 : 0.6);
         if (e.severed.length) this.audio.from(at, 3, () => this.audio.gore(e.severed.length > 1));
       }
       this.audio.from(at, 3, () => this.audio.bodyFall());
+      victim.silent = 0;
+      // A shot in the head leaves no time for it.
+      if (!e.headshot) this.audio.from(at, 4, () => this.#complain(victim, 0.8));
       if (own) {
         this.#died = { at: avatar.position, age: 0 };
         useOutlaw.setState({
-          nemesis: { name: killer?.name ?? '', gun: e.gun, headshot: e.headshot, self: alone },
+          nemesis: {
+            name: killer?.name ?? '',
+            gun: e.gun,
+            headshot: e.headshot,
+            backstab: e.backstab,
+            self: alone,
+          },
         });
       }
     }
+    if (e.bounty && e.killerId === localId)
+      this.#say(`Recompensa recebida: ${e.bounty} ${e.bounty > 1 ? 'pontos' : 'ponto'} a mais`);
     const line = {
       id: ++this.#killId,
       killer: killer?.name ?? '',
@@ -529,6 +767,9 @@ export class OutlawController {
       alone,
       gun: e.gun,
       headshot: e.headshot,
+      pierced: e.pierced,
+      backstab: e.backstab,
+      bounty: e.bounty,
       mine: e.killerId === localId || e.victimId === localId,
       at: performance.now(),
     };
@@ -614,17 +855,34 @@ export class OutlawController {
     // A connection that stopped answering must not grow this for ever.
     if (this.#pending.length > 90) this.#pending.shift();
     this.#outbox.push(command);
-    if (this.#outbox.length >= TICKS_PER_MESSAGE) this.#send();
+    // A shot does not wait: it is judged by the picture that was on the screen.
+    if (acts & (ACT.shot | ACT.swing | ACT.strike) || this.#outbox.length >= TICKS_PER_MESSAGE) this.#send();
     this.#feel(acts, fall);
   }
 
   #send(): void {
-    this.session.sendInput(this.#outbox.splice(0), this.#viewTime());
+    this.session.sendInput(this.#outbox.splice(0), this.#shownAt);
   }
 
   /** Time of the picture of the others that is on the screen. */
-  #viewTime(): number {
-    return this.session.clock.now() - RULES.interpolationMs;
+  #shownAt = 0;
+
+  /** The own attack, and whether it goes into somebody's back. The server decides it by itself. */
+  #stab = { back: false };
+
+  #swing(): void {
+    const me = this.#me;
+    const blade = heldBlade(me)!;
+    const back = [...this.#others].some(
+      ([id, { alive, shown }]) =>
+        alive &&
+        id !== this.session.localId &&
+        isBehind(me, bodyOf(shown)) &&
+        reachBody(me, blade, bodyOf(shown), this.#world) !== null,
+    );
+    this.#stab = { back };
+    this.#hands?.swing(back);
+    this.audio.swing(blade.id);
   }
 
   /** Answers of the own body, without waiting for the server. */
@@ -644,12 +902,19 @@ export class OutlawController {
         this.#effects.muzzle(gun.id, at, this.#camera.getWorldDirection(new THREE.Vector3()), this.#camera);
       }
     }
-    if (acts & ACT.dry) audio.click(0, 1100, 0.4);
+    if (acts & ACT.swing) this.#swing();
+    if (acts & ACT.dry) audio.dry();
     if (acts & ACT.reloadStart) audio.leather();
     if (acts & ACT.round) {
       audio.load(heldGun(me).id);
     }
-    if (acts & ACT.switched) audio.leather();
+    if (acts & ACT.switched) {
+      if (heldBlade(me)) audio.unsheathe();
+      else {
+        audio.leather();
+        audio.click(0.14, 1900, 0.3);
+      }
+    }
     if (acts & (ACT.healStart | ACT.healed)) audio.bandage();
     if (acts & ACT.tossStart) audio.strikeMatch();
     if (acts & ACT.toss) audio.swish();
@@ -657,7 +922,10 @@ export class OutlawController {
       audio.cloth();
       this.#effects.scuff(v.set(me.x, me.y, me.z), 1);
     }
-    if (acts & (ACT.jump | ACT.vault)) this.#footstep(me, 0.7, true);
+    if (acts & (ACT.jump | ACT.vault)) {
+      this.#footstep(me, 0.7, true);
+      audio.jump();
+    }
     if (acts & ACT.land) {
       const speed = Math.abs(fall);
       this.#footstep(me, 1.4, true);
@@ -699,15 +967,22 @@ export class OutlawController {
     this.#moveOthers(dt);
     this.#moveCamera(dt);
     this.#moveSticks(dt);
+    this.#moveSupply(dt);
+    this.#breathe(dt);
     this.#nameFriends();
     const people = [...this.#others.values()].filter((o) => o.alive).map((o) => o.shown);
+    this.#town?.followShadows(this.#camera.position.x, this.#camera.position.z);
     this.#town?.animate(dt, this.#world.doors, this.#alive ? [...people, this.#me] : people);
     this.#effects.update(dt);
     this.#listen(dt);
     this.#hud(dt);
 
     const { renderer } = this.view;
+    // The shadows of a whole town cost as much as the town, and nobody sees them a frame late.
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = this.#castShadows = !this.#castShadows;
     renderer.render(this.#scene, this.#camera);
+    renderer.shadowMap.autoUpdate = true;
     if (this.#hands && this.#alive && this.playing) {
       renderer.autoClear = false;
       renderer.clearDepth();
@@ -716,11 +991,23 @@ export class OutlawController {
     }
   }
 
+  #breath = { left: 0, out: false };
+  /** Heard after a run, and faster the more tired. */
+  #breathe(dt: number): void {
+    const { stamina, winded } = this.#me;
+    const tired = 1 - stamina / RULES.stamina.max;
+    if (!this.#alive || !this.playing || (tired < 0.45 && !winded)) return;
+    if ((this.#breath.left -= dt) > 0) return;
+    const out = (this.#breath.out = !this.#breath.out);
+    this.#breath.left = (out ? 0.75 : 0.5) - tired * 0.15;
+    this.audio.breath(out, 0.3 + tired * 0.7);
+  }
+
   #moveOthers(dt: number): void {
     const s = this.#snapshot;
     if (!s) return;
     if (!this.playing) return this.#lineUp(dt, s);
-    const t = this.#viewTime();
+    const t = (this.#shownAt = this.session.clock.now() - RULES.interpolationMs);
     for (const p of s.players) {
       const o = this.#others.get(p.id)!;
       const own = p.id === this.session.localId;
@@ -773,13 +1060,25 @@ export class OutlawController {
     const s = this.#snapshot;
     const me = s?.players.find((p) => p.id === this.session.localId);
     const friends = !s || !me?.team || !this.playing ? [] : s.players.filter((p) => p.team === me.team);
+    const crate = this.playing ? s?.supplies[0] : undefined;
+    const mark = crate && {
+      id: '#supply',
+      name: 'Suprimentos',
+      team: 0,
+      x: crate.x,
+      y: crate.y + 1.5,
+      z: crate.z,
+    };
     this.#tags.show(
-      friends
-        .filter((p) => p.id !== me!.id && p.alive)
-        .map((p) => {
-          const { x, y, z, eye } = this.#others.get(p.id)!.shown;
-          return { id: p.id, name: p.name, team: p.team, x, y: y + eye + 0.5, z };
-        }),
+      [
+        ...(mark ? [mark] : []),
+        ...friends
+          .filter((p) => p.id !== me!.id && p.alive)
+          .map((p) => {
+            const { x, y, z, eye } = this.#others.get(p.id)!.shown;
+            return { id: p.id, name: p.name, team: p.team, x, y: y + eye + 0.5, z };
+          }),
+      ],
       this.#camera,
     );
   }
@@ -787,7 +1086,7 @@ export class OutlawController {
   #order(s: OutlawSnapshot): OutlawPlayer[] {
     const ranked = rankOutlaws(s.players, s.phase === 'ENDED' ? 'match' : 'round');
     // Gangs stay together, the winning one first.
-    const first = s.winnerTeam || (s.teamKills[1]! > s.teamKills[0]! ? 2 : 1);
+    const first = s.winnerTeam || (s.teamPoints[1]! > s.teamPoints[0]! ? 2 : 1);
     return ranked.toSorted((a, b) => Number(b.team === first) - Number(a.team === first));
   }
 
@@ -797,12 +1096,14 @@ export class OutlawController {
     const order = this.#order(s);
     order.forEach((p, i) => {
       const o = this.#others.get(p.id)!;
-      const place = Math.ceil(i / 2) * (i % 2 ? -1 : 1);
+      // The best eight in front, and the rest between their shoulders.
+      const [k, back] = i < 8 ? [i, 0] : [i - 8, 1];
+      const place = Math.ceil(k / 2) * (k % 2 ? -1 : 1) + back * 0.5;
       const gun = s.phase === 'ENDED' ? p.gun : p.loadout;
       Object.assign(o.shown, {
         x: stage.x + place * 0.95,
         y: 0,
-        z: stage.z - Math.abs(place) * 0.35,
+        z: stage.z - Math.abs(place) * 0.35 - back * 1.1,
         yaw: Math.PI + place * 0.07,
         pitch: 0,
         eye: RULES.move.eye,
@@ -861,13 +1162,10 @@ export class OutlawController {
 
     camera.position.set(at('x'), at('y') + at('eye'), at('z')).add(this.#offset);
     camera.position.y += -Math.abs(Math.sin(this.#stride)) * 0.055 * bob - this.#dip * 0.12;
-    camera.rotation.set(
-      Math.min(1.55, this.input.pitch + me.kick) + noise(1) * 0.012,
-      this.input.yaw + me.kickYaw + noise(2) * 0.012,
-      0,
-      'YXZ',
-    );
-    camera.translateX(Math.sin(this.#stride) * 0.022 * bob);
+    camera.rotation.set(Math.min(1.55, this.input.pitch + me.kick), this.input.yaw + me.kickYaw, 0, 'YXZ');
+    // The shake moves the head but never turns it: shots go where the middle of the picture points.
+    camera.translateX(Math.sin(this.#stride) * 0.022 * bob + noise(1) * 0.016);
+    camera.translateY(noise(2) * 0.016);
     // A hint of the tumble. The horizon never turns over.
     if (me.roll > 0) {
       const tumble = Math.sin((1 - me.roll / RULES.roll.time) * Math.PI) * outlaw.headBob;
@@ -903,7 +1201,8 @@ export class OutlawController {
     if (look === this.#handsLook) return;
     this.#handsLook = look;
     this.#hands?.dispose();
-    this.#hands = new ViewModel(p, heldGun(this.#me).id, this.#town!.palette);
+    this.#hands = new ViewModel(p, heldId(this.#me), this.#town!.palette);
+    this.#hands.onFlourish = (cue) => this.audio.flourish(cue, MELEE_IDS[this.#me.blade - 1]!);
     this.#hands.resize(this.#camera.aspect);
   }
 
@@ -914,6 +1213,13 @@ export class OutlawController {
     this.#nextNature -= dt;
     if (this.#nextNature > 0) return;
     this.#nextNature = 5 + Math.random() * 10;
+    // Horses are heard from where they stand.
+    const horses = this.#map.props.filter((p) => p.kind === 'horse');
+    if (horses.length && Math.random() < 0.3) {
+      const [x, y, z] = horses[Math.floor(Math.random() * horses.length)]!.at;
+      this.audio.from({ x, y: y + 1.5, z }, 6, () => this.audio.horse());
+      return;
+    }
     const angle = Math.random() * Math.PI * 2;
     const at = {
       x: camera.position.x + Math.sin(angle) * 14,
@@ -958,11 +1264,14 @@ export class OutlawController {
       stamina.dataset.winded = String(me.winded === 1);
     }
     if (action) {
+      const crate = this.#snapshot?.supplies[0];
       const k = me.heal
         ? 1 - me.heal / RULES.bandage.time
         : me.reload
           ? 1 - me.reload / reloadTimeOf(me)
-          : -1;
+          : crate?.by === this.session.localId
+            ? crate.progress
+            : -1;
       action.style.opacity = shown && k >= 0 ? '1' : '0';
       action.style.setProperty('--k', Math.max(0, k).toFixed(3));
     }
@@ -990,11 +1299,20 @@ export class OutlawController {
     const me = this.#me;
     const now = this.session.clock.now();
     const gun = heldGun(me);
-    const other = me.slot ? 0 : 1;
+    const blade = heldBlade(me);
+    const crate = s.supplies[0];
+    const self = s.players.find((p) => p.id === this.session.localId);
     const active = this.#alive && s.phase === 'PLAYING';
     const target =
       active && !me.roll && !me.heal
-        ? findTarget(me, s.items, this.#map.doors, this.#world, RULES.reach)
+        ? findTarget(
+            me,
+            s.items,
+            this.#map.doors,
+            this.#world,
+            RULES.reach,
+            crate && now >= crate.landsAt ? crate : null,
+          )
         : null;
     const until = (at: number) =>
       at && this.session.clock.synced ? Math.max(0, Math.ceil((at - now) / 1000)) : 0;
@@ -1007,7 +1325,7 @@ export class OutlawController {
       round: s.round,
       winnerId: s.winnerId,
       winnerTeam: s.winnerTeam,
-      teamKills: s.teamKills,
+      teamPoints: s.teamPoints,
       teamRounds: s.teamRounds,
       secondsLeft: until(s.phaseEndsAt),
       players: this.#order(s).map((p) => ({
@@ -1019,6 +1337,8 @@ export class OutlawController {
         kills: p.kills,
         deaths: p.deaths,
         roundKills: p.roundKills,
+        roundPoints: p.roundPoints,
+        bounty: p.bounty,
         roundsWon: p.roundsWon,
         // Precise enough to read, and it does not redraw the interface twice a second.
         pingMs: Math.round(p.pingMs / 5) * 5,
@@ -1029,22 +1349,38 @@ export class OutlawController {
       alive: this.#alive,
       respawnIn: this.#alive ? 0 : until(this.#respawnAt),
       health: Math.ceil(me.health),
+      slot: me.slot,
+      carried: [0, 1].map((slot) => {
+        const id = gunIn(me, slot);
+        return id && { id, twin: isTwin(me, slot), rounds: roundsIn(me, slot) };
+      }),
+      blade: MELEE_IDS[me.blade - 1]!,
       gun: gun.id,
-      otherGun: gunIn(me, other),
-      twin: isTwin(me),
-      otherTwin: isTwin(me, other),
-      loadout: s.players.find((p) => p.id === this.session.localId)?.loadout ?? gun.id,
+      loadout: self?.loadout ?? gun.id,
+      nextBlade: self?.blade ?? MELEE_IDS[me.blade - 1]!,
       capacity: capacityOf(me),
-      rounds: roundsIn(me, me.slot),
+      rounds: blade ? 0 : roundsIn(me, me.slot),
       reserve: reserveOf(me, gun.ammo),
       bandages: me.bandages,
       dynamite: me.dynamite,
-      shielded: s.players.some((p) => p.id === this.session.localId && p.shielded),
+      shielded: self?.shielded ?? false,
+      supply: crate
+        ? {
+            landsIn: until(crate.landsAt),
+            // In steps, so that it does not redraw more than it moves.
+            progress: Math.round(crate.progress * 20) / 20,
+            by: s.players.find((p) => p.id === crate.by)?.name ?? '',
+            mine: crate.by === this.session.localId,
+            distance: Math.round(Math.hypot(crate.x - me.x, crate.z - me.z) / 5) * 5,
+          }
+        : null,
       target:
         target &&
         (target.kind === 'door'
           ? { kind: 'door', open: target.open }
-          : { kind: target.item.kind, type: target.item.type, amount: target.item.amount }),
+          : target.kind === 'supply'
+            ? { kind: 'supply' }
+            : { kind: target.item.kind, type: target.item.type, amount: target.item.amount }),
     };
     if (s.phase === 'COUNTDOWN' && ui.secondsLeft !== this.#lastTick && ui.secondsLeft > 0) {
       this.#lastTick = ui.secondsLeft;
@@ -1073,17 +1409,19 @@ export class OutlawController {
   }
 
   /** Gun for the next life, or for this one while nobody can shoot yet. */
-  chooseGun(gun: GunId): void {
+  chooseGun(gun: HeldId): void {
     this.session.gun(gun);
-    this.audio.leather();
+    if (gun in MELEES) this.audio.unsheathe();
+    else this.audio.leather();
   }
 
   addBot(level: BotLevel): void {
-    this.session.bot({ level });
+    this.session.addBot(level);
   }
 
-  removeBot(id: string): void {
-    this.session.bot({ remove: id });
+  /** Sends a person or a bot away. Only the host can. */
+  kick(id: string): void {
+    this.session.kick(id);
   }
 
   dispose(): void {
@@ -1099,6 +1437,6 @@ export class OutlawController {
     // Drops the programs and the lists that the renderer keeps for this scene.
     this.view.renderer.renderLists.dispose();
     this.#scene.clear();
-    useOutlaw.setState({ ui: null, kills: [], nemesis: null, note: null, scores: false });
+    useOutlaw.setState({ ui: null, kills: [], nemesis: null, note: null, news: null, scores: false });
   }
 }

@@ -110,6 +110,20 @@ export const SHOTS: Record<GunId | 'dynamite', ShotDesign> = {
     scatter: { count: 34, level: 0.3, from: 0.06, seconds: 0.55, pitch: 2100 },
     drive: 3.6,
   },
+  // The longest barrel of all, with a bullet that is still louder than it.
+  sharps: {
+    seconds: 1.9,
+    pulse: { level: 1.9, ms: 2.6 },
+    crack: { level: 1.7, ms: 20 },
+    gas: { level: 1.4, ms: 150, from: 4600, to: 340 },
+    boom: { level: 1.1, ms: 480, cutoff: 230 },
+    thump: { level: 1.1, ms: 210, from: 120, to: 32 },
+    ring: [
+      [520, 0.08, 420],
+      [1040, 0.05, 300],
+    ],
+    drive: 2.8,
+  },
   dynamite: {
     seconds: 3.2,
     pulse: { level: 2.2, ms: 8 },

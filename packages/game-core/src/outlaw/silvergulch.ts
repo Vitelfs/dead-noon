@@ -1,11 +1,11 @@
-import type { LootKind } from '@dead-noon/shared-types';
+import type { LootKind, MapSize } from '@dead-noon/shared-types';
 import {
   closeMap,
   emptyMap,
   GROUND,
+  narrow,
   type OutlawMap,
   Plan,
-  type PropKind,
   putFence,
   putProp,
   putTower,
@@ -13,6 +13,8 @@ import {
   type Style,
   WALL,
 } from './plan.ts';
+import { putOutskirts, type Theme, WIDE } from './outskirts.ts';
+import type { PropKind } from './objects.ts';
 
 /**
  * A silver mine at the bottom of a canyon. The mill looks down the yard from one end, and the
@@ -378,7 +380,28 @@ function yard(map: OutlawMap): void {
     map.spawns.push({ at: [x, 0, z], yaw: Math.atan2(x, z) });
 }
 
-export function buildSilvergulch(): OutlawMap {
+const OUTSKIRTS: Theme = {
+  styles: [
+    wood('#7d8a7a', '#ddd0a8'),
+    wood('#6a4d36', '#c7ae82'),
+    { ...wood('#a8795a', '#e0cda4'), brick: true },
+    wood('#84644a', '#c7ae82'),
+    wood('#9a7a4a', '#ddd0a8'),
+  ],
+  signs: [
+    'MINERS HOTEL',
+    'NUGGET SALOON',
+    'ORE STORE',
+    'MULE BARN',
+    'DRILL SHARPENING',
+    'CART REPAIR',
+    'CLAIMS',
+    'FOREMAN',
+  ],
+  clutter: ['cart', 'boulder', 'trough', 'hay', 'rock'],
+};
+
+export function buildSilvergulch(size: MapSize): OutlawMap {
   const map = emptyMap(
     'silvergulch',
     'Silver Gulch',
@@ -391,5 +414,22 @@ export function buildSilvergulch(): OutlawMap {
   bunkhouse(map);
   powder(map);
   yard(map);
+  if (size === 'small')
+    narrow(
+      map,
+      [-23.5, 0, -14.6],
+      [23.5, 14, 25.6],
+      [
+        [-21.4, -12.6],
+        [17.4, -13],
+        [21, 23.8],
+        [-12, 23.8],
+      ],
+    );
+  if (size === 'large') {
+    map.size = size;
+    map.bounds = { min: [-WIDE, 0, -44], max: [WIDE, 14, 44] };
+    putOutskirts(map, OUTSKIRTS);
+  }
   return closeMap(map);
 }

@@ -1,12 +1,13 @@
-import { GUNS, WEAPONS, type WeaponConfig } from '@dead-noon/game-core';
+import { GUNS, MELEES, WEAPONS, type WeaponConfig } from '@dead-noon/game-core';
 import type {
   ArenaId,
   BotDifficulty,
   BotLevel,
   CharacterId,
   GameMode,
-  GunId,
+  HeldId,
   KillTool,
+  MapSize,
   OutlawMapId,
   OutlawModeId,
 } from '@dead-noon/shared-types';
@@ -39,6 +40,7 @@ export const OUTLAW_MAPS: Record<OutlawMapId, { name: string; hint: string }> = 
   silvergulch: { name: 'Silver Gulch', hint: 'Mina de prata com galerias estreitas e um moinho alto.' },
   redmesa: { name: 'Red Mesa', hint: 'Estação ao pôr do sol, com um trem para atravessar e escalar.' },
 };
+export const MAP_SIZE_NAMES: Record<MapSize, string> = { small: 'Pequeno', medium: 'Médio', large: 'Grande' };
 export const OUTLAW_MODE_NAMES: Record<OutlawModeId, { name: string; hint: string }> = {
   ffa: { name: 'Deathmatch', hint: 'Todos contra todos.' },
   tdm: { name: 'Team Deathmatch', hint: 'Dois bandos. Quem é do seu não se machuca.' },
@@ -81,11 +83,14 @@ export function weaponTraits(w: WeaponConfig): [label: string, level: number][] 
   ];
 }
 
-export const GUN_NAMES = Object.fromEntries(Object.values(GUNS).map((g) => [g.id, g.name])) as Record<
-  GunId,
-  string
->;
-export const TOOL_NAMES: Record<KillTool, string> = { ...GUN_NAMES, dynamite: 'Dinamite' };
+export const GUN_NAMES = Object.fromEntries(
+  [...Object.values(GUNS), ...Object.values(MELEES)].map((g) => [g.id, g.name]),
+) as Record<HeldId, string>;
+export const TOOL_NAMES: Record<KillTool, string> = {
+  ...GUN_NAMES,
+  dynamite: 'Dinamite',
+  keg: 'Barril de pólvora',
+};
 export const AMMO_NAMES: Record<string, string> = {
   revolver: 'Munição de revólver',
   rifle: 'Munição de rifle',
@@ -108,6 +113,8 @@ export const OUTLAW_ACTIONS: [OutlawAction, string][] = [
   ['drop', 'Largar arma'],
   ['slot1', 'Arma longa'],
   ['slot2', 'Arma curta'],
+  ['slot3', 'Arma branca'],
+  ['inspect', 'Inspecionar arma branca'],
   ['scores', 'Ver placar'],
 ];
 

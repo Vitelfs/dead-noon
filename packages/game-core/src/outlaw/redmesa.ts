@@ -1,11 +1,11 @@
-import type { LootKind } from '@dead-noon/shared-types';
+import type { LootKind, MapSize } from '@dead-noon/shared-types';
 import {
   closeMap,
   emptyMap,
   GROUND,
+  narrow,
   type OutlawMap,
   Plan,
-  type PropKind,
   putFence,
   putProp,
   putTower,
@@ -13,6 +13,8 @@ import {
   type Style,
   WALL,
 } from './plan.ts';
+import { cottage, putOutskirts, type Theme, WIDE } from './outskirts.ts';
+import type { PropKind } from './objects.ts';
 
 /**
  * A station in the desert at sunset. A stopped train splits the map in two: one goes through its
@@ -465,7 +467,28 @@ function outdoors(map: OutlawMap): void {
     map.spawns.push({ at: [x, 0, z], yaw: Math.atan2(x, z) });
 }
 
-export function buildRedmesa(): OutlawMap {
+const OUTSKIRTS: Theme = {
+  styles: [
+    wood('#8d7440', '#efe0b8'),
+    wood('#6a5a4a', '#b59d74'),
+    { ...wood('#b5653f', '#efe0b8'), brick: true },
+    wood('#7f5a3c', '#cdb588'),
+    wood('#6f8791', '#e6d8b2'),
+  ],
+  signs: [
+    'RAILROAD HOTEL',
+    'WHISTLE STOP',
+    'CATTLE SHED',
+    'GRAIN',
+    'ENGINE WORKS',
+    'SWITCH HOUSE',
+    'TICKETS',
+    'STATION MASTER',
+  ],
+  clutter: ['wagon', 'hay', 'rock', 'trough', 'barrel'],
+};
+
+export function buildRedmesa(size: MapSize): OutlawMap {
   const map = emptyMap(
     'redmesa',
     'Red Mesa',
@@ -473,13 +496,40 @@ export function buildRedmesa(): OutlawMap {
     { x: -3.4, z: 6 },
   );
   station(map);
-  warehouse(map);
+  if (size !== 'small') warehouse(map);
   telegraph(map);
   inn(map);
   shed(map);
   car(map, 'car-north', -12.4, 9, '#8c3f2c', false);
   car(map, 'car-middle', -1.6, 9.5, '#3f5a4c', true);
-  car(map, 'car-south', 9.6, 9, '#7c5a34', false);
+  if (size !== 'small') car(map, 'car-south', 9.6, 9, '#7c5a34', false);
   outdoors(map);
+  if (size === 'small') {
+    // The warehouse would not fit, so somebody lives there.
+    cottage(map, {
+      region: 'keeper',
+      facing: 'west',
+      x: 9,
+      z: -10,
+      style: wood('#7f5a3c', '#cdb588'),
+      sign: 'KEEPER',
+    });
+    narrow(
+      map,
+      [-23, 0, -17.6],
+      [22.6, 14, 12.6],
+      [
+        [-20.6, -15.8],
+        [-21, 11],
+        [20.6, 11],
+        [5.6, -16.2],
+      ],
+    );
+  }
+  if (size === 'large') {
+    map.size = size;
+    map.bounds = { min: [-WIDE, 0, -44], max: [WIDE, 14, 44] };
+    putOutskirts(map, OUTSKIRTS);
+  }
   return closeMap(map);
 }

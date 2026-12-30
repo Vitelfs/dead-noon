@@ -1,9 +1,13 @@
-import type { LootItem, Point } from '@dead-noon/shared-types';
+import type { LootItem, Point, Supply } from '@dead-noon/shared-types';
 import { type Actor, eyePoint, lookDirection } from './actor.ts';
+import { DOORS } from './objects.ts';
 import type { Door } from './plan.ts';
 import type { World } from './world.ts';
 
-export type Target = { kind: 'item'; item: LootItem } | { kind: 'door'; door: Door; open: boolean };
+export type Target =
+  | { kind: 'item'; item: LootItem }
+  | { kind: 'door'; door: Door; open: boolean }
+  | { kind: 'supply'; supply: Supply };
 
 /** Middle of a leaf, where it is now. An open leaf stays against the wall it hangs from. */
 export function doorCentre(door: Door, open: boolean): Point {
@@ -22,6 +26,7 @@ export function findTarget(
   doors: readonly Door[],
   world: World,
   reach: number,
+  supply: Supply | null = null,
 ): Target | null {
   const eye = eyePoint(a);
   const look = lookDirection(a.yaw, a.pitch);
@@ -42,7 +47,12 @@ export function findTarget(
     if (Math.hypot(at[0] - eye[0], at[2] - eye[2]) > reach || !world.sees(eye, at)) continue;
     consider(at, 0.08, () => ({ kind: 'item', item }));
   }
+  if (supply) {
+    const at: Point = [supply.x, supply.y + 0.45, supply.z];
+    if (world.sees(eye, at)) consider(at, 0.25, () => ({ kind: 'supply', supply }));
+  }
   for (const door of doors) {
+    if (world.broken.has(DOORS + door.id)) continue;
     const open = world.isOpen(door.id);
     consider(doorCentre(door, open), 0, () => ({ kind: 'door', door, open }));
   }

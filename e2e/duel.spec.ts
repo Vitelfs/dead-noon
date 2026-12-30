@@ -75,7 +75,8 @@ async function openRooms(page: Page) {
 
 async function createRoom(page: Page, mode = 'Duelo', room?: { title: string; password: string }) {
   await openRooms(page);
-  await page.getByRole('button', { name: mode, exact: true }).click();
+  await page.getByRole('button', { name: 'Criar sala' }).click();
+  await page.getByRole('button', { name: new RegExp('^' + mode) }).click();
   if (room) {
     await page.getByLabel('Nome da sala').fill(room.title);
     await page.getByRole('button', { name: 'Privada', exact: true }).click();
@@ -340,4 +341,13 @@ test('layout: nothing overflows on common screens', async ({ browser }) => {
   await page.getByRole('button', { name: 'Jogar' }).click();
   await createRoom(page);
   await check('lobby');
+  for (const path of ['/salas', '/salas/nova-sala', '/outlaw', '/outlaw/nova-sala', '/conta', '/ranking']) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await check(path);
+  }
+  await page.goto('/outlaw/nova-sala');
+  await page.getByRole('button', { name: 'Criar sala' }).click();
+  await expect(page.getByTestId('outlaw-lobby')).toBeVisible();
+  await check('outlaw lobby');
 });

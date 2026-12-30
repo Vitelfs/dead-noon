@@ -4,8 +4,9 @@ import { useGame } from '../game/useGame.ts';
 import { useMatch } from '../stores/match.ts';
 import { useOutlaw } from '../stores/outlaw.ts';
 import { type BindableAction, type Quality, usePreferences } from '../stores/settings.ts';
+import { KickButton } from './KickButton.tsx';
 import { keyName } from './labels.ts';
-import { OutlawSettingsForm } from './OutlawSettingsForm.tsx';
+import { OutlawKeys, OutlawSettingsForm } from './OutlawSettingsForm.tsx';
 
 export function Row({ label, value, children }: { label: string; value?: string; children: ReactNode }) {
   return (
@@ -33,13 +34,33 @@ const ACTIONS: [BindableAction, string][] = [
   ['finish', 'Finalizar'],
 ];
 
+/** The host can also send somebody away in the middle of a match. */
+function TownPlayers() {
+  const ui = useOutlaw((s) => s.ui);
+  const others = ui?.players.filter((p) => p.id !== ui.localId);
+  if (!others?.length || ui?.hostId !== ui?.localId) return null;
+  return (
+    <>
+      <Heading>Jogadores da sala</Heading>
+      <ul className="grid gap-x-8 sm:grid-cols-2">
+        {others.map((p) => (
+          <li key={p.id} className="flex items-center justify-between gap-3 text-lg">
+            <span className="min-w-0 truncate">{p.name}</span>
+            <KickButton player={p} />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 export function SettingsDialog({ onQuit }: { onQuit: (() => void) | null }) {
   const game = useGame();
   const open = useMatch((s) => s.settingsOpen);
   const online = useMatch((s) => s.match?.kind === 'online');
   const { settings, setSettings } = usePreferences();
   const town = useOutlaw((s) => s.ui !== null);
-  const [tab, setTab] = useState<'duel' | 'outlaw' | null>(null);
+  const [tab, setTab] = useState<'duel' | 'outlaw' | 'keys' | null>(null);
   // Opens on the settings of what is being played.
   const shown = tab ?? (town ? 'outlaw' : 'duel');
   const [binding, setBinding] = useState<BindableAction | null>(null);
@@ -97,11 +118,12 @@ export function SettingsDialog({ onQuit }: { onQuit: (() => void) | null }) {
           }
         : {})}
     >
-      <div className="flex gap-1" role="group" aria-label="Modo de jogo">
+      <div className="mt-3 flex gap-1" role="group" aria-label="Modo de jogo">
         {(
           [
             ['duel', 'Geral e duelo'],
             ['outlaw', 'Outlaw'],
+            ['keys', 'Teclas do Outlaw'],
           ] as const
         ).map(([id, label]) => (
           <Button
@@ -115,6 +137,7 @@ export function SettingsDialog({ onQuit }: { onQuit: (() => void) | null }) {
         ))}
       </div>
       {shown === 'outlaw' && <OutlawSettingsForm />}
+      {shown === 'keys' && <OutlawKeys />}
       <div className={cn('gap-x-12 landscape:grid landscape:grid-cols-2', shown !== 'duel' && 'hidden!')}>
         <div>
           <Heading>Mira e controles</Heading>
@@ -179,6 +202,7 @@ export function SettingsDialog({ onQuit }: { onQuit: (() => void) | null }) {
         </div>
       </div>
 
+      {town && <TownPlayers />}
       <div className="mt-6 flex justify-between">
         {onQuit ? (
           <Button

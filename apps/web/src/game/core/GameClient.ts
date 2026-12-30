@@ -56,6 +56,14 @@ export class GameClient {
     for (const type of ['pointerdown', 'keydown'] as const) {
       window.addEventListener(type, () => this.#audio.unlock(), { signal });
     }
+    // Every button of the interface answers in the same way.
+    window.addEventListener(
+      'click',
+      (e) => {
+        if (e.target instanceof Element && e.target.closest('button, [role=switch]')) this.#audio.button();
+      },
+      { signal },
+    );
     this.#configure(settings);
     this.#unsubscribe = usePreferences.subscribe((s, previous) => {
       if (s.settings !== previous.settings) this.#configure(s.settings);

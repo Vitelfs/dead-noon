@@ -36,6 +36,22 @@ export function barrel(b: GeometryBuilder, at: At, turn = 0, scale = 1): void {
   b.transform.identity();
 }
 
+/** A barrel that says what is inside: red hoops, a mark on every side and a wick on the lid. */
+export function keg(b: GeometryBuilder, at: At, turn = 0, scale = 1): void {
+  barrel(b, at, turn, scale);
+  place(b, at, turn, scale);
+  b.add(new THREE.CylinderGeometry(0.352, 0.352, 0.27, 16, 1, true), '#b52a1b', { at: [0, 0.475, 0] });
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2 + 0.26;
+    const [x, z] = [Math.sin(a) * 0.355, Math.cos(a) * 0.355];
+    for (const r of [45, -45])
+      b.box(0.05, 0.24, 0.012, '#f0dfb4', { at: [x, 0.475, z], rot: [0, (a * 180) / Math.PI, r] });
+  }
+  b.cylinder(0.05, 0.05, 0.05, 8, '#2d2826', { at: [0, 0.93, 0] });
+  b.cylinder(0.012, 0.012, 0.16, 5, '#d8ceb4', { at: [0.02, 1, 0], rot: [0, 0, -18] });
+  b.transform.identity();
+}
+
 export function crate(b: GeometryBuilder, at: At, turn = 0, size = 0.8): void {
   place(b, at, turn, size);
   b.box(0.94, 0.94, 0.94, '#8b6238', { at: [0, 0.5, 0] });

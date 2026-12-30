@@ -64,6 +64,8 @@ export const OUTLAW_RULES = {
   dynamite: {
     /** Everyone starts a round with these, and dying does not bring them back. */
     start: 3,
+    /** Most that anyone carries. */
+    max: 5,
     /** Seconds with the hands busy, and how many of them pass before the stick leaves the hand. */
     time: 0.7,
     release: 0.32,
@@ -79,18 +81,22 @@ export const OUTLAW_RULES = {
     damage: 135,
   },
 
-  /** Spare rounds that come with the chosen gun. */
-  start: { rounds: 60 },
-  maxAmmo: { revolver: 240, rifle: 180, shell: 180 },
+  /** Spare magazines of the revolver that hangs from the belt of who chose a long gun. */
+  start: { sidearm: 3 },
+  maxAmmo: { revolver: 60, rifle: 40, shell: 24 },
   /** Rounds in a box, by type. */
-  boxes: { revolver: 60, rifle: 40, shell: 40 },
+  boxes: { revolver: 18, rifle: 10, shell: 6 },
 
   loot: {
-    /** Items on the ground at the same time with `reference` players; fewer players get a share. */
+    /** Items on the ground at the same time with `reference` players; other numbers get their share. */
     reference: 8,
+    /** From here on, more players do not bring more items. */
+    most: 12,
     weapon: { max: 12, min: 6, everyMs: [12_000, 24_000] },
     ammo: { max: 6, min: 3, everyMs: [22_000, 36_000] },
     bandage: { max: 3, min: 1, everyMs: [45_000, 60_000] },
+    /** None at first, and then one at a time, whatever the number of players. */
+    dynamite: { max: 3, min: 3, everyMs: [40_000, 40_000], steady: true },
     perRegion: 3,
     playerDistance: 9,
     itemDistance: 4,
@@ -100,8 +106,40 @@ export const OUTLAW_RULES = {
   },
   reach: 2.3,
 
+  /**
+   * Extra points for eliminating somebody who has reached so many eliminations without dying. The
+   * last one that fits counts.
+   */
+  wanted: [
+    [3, 1],
+    [5, 2],
+    [8, 3],
+    [12, 5],
+  ],
+
+  /** The crate that everybody fights for. */
+  supply: {
+    firstMs: 45_000,
+    everyMs: [60_000, 90_000],
+    /** Between the announcement and the moment in which it can be opened. */
+    warnMs: 10_000,
+    staysMs: 75_000,
+    /** Seconds with the interaction key held down. */
+    openSeconds: 3,
+    /** Chance of a rare gun. The rest of the time it is full of everything else. */
+    rare: 0.5,
+  },
+
+  /** Damage that a wooden door takes. */
+  doorHealth: 170,
+  /** Seconds until the powder of a broken keg goes off, which makes chains possible to see. */
+  kegFuse: 0.14,
+
+  /** Damage of a blast to objects, next to what it does to people. */
+  blastToObjects: 2,
+
   /** Furthest into the past that a shot is judged. */
-  maxRewindMs: 250,
+  maxRewindMs: 350,
   /** Delay with which clients draw the others. */
   interpolationMs: 100,
   /** Commands that can be stored while a connection hiccups. Above this they are lost, not replayed. */
@@ -111,4 +149,3 @@ export type OutlawRules = typeof OUTLAW_RULES;
 
 export const OUTLAW_TICK_RATE = 60;
 export const OUTLAW_DT = 1 / OUTLAW_TICK_RATE;
-export const OUTLAW_MAX_PLAYERS = 8;

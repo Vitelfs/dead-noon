@@ -1,5 +1,7 @@
-import type { GunId, Surface } from '@dead-noon/shared-types';
+import type { FlourishCue } from '../outlaw/flourishes.ts';
+import type { GunId, LootKind, MeleeId, Surface } from '@dead-noon/shared-types';
 import { renderShot, SHOTS } from './gunSounds.ts';
+import { type SampleId, Samples } from './samples.ts';
 import type { Settings } from '../../stores/settings.ts';
 
 type Bus = 'music' | 'effects' | 'ambience';
@@ -47,19 +49,26 @@ const CHORDS = [
 ];
 const BEAT = 60 / 92;
 
-/** How loud each one is, against the others, and how much of the street answers. */
-const REPORTS: Record<GunId, { gain: number; echo: number }> = {
-  revolver: { gain: 1.25, echo: 0.55 },
-  heavy: { gain: 1.6, echo: 0.8 },
-  derringer: { gain: 0.95, echo: 0.35 },
-  rifle: { gain: 1.45, echo: 1.05 },
-  shotgun: { gain: 1.65, echo: 0.75 },
-  blunderbuss: { gain: 1.85, echo: 0.9 },
+/**
+ * How loud each one is, against the others, and how much of the street answers. The recording gives the
+ * voice, at its own speed, and what is synthesised under it gives the size.
+ */
+const REPORTS: Record<GunId, { gain: number; echo: number; voice: SampleId; speed: number }> = {
+  revolver: { gain: 1.25, echo: 0.55, voice: 'revolver', speed: 1 },
+  heavy: { gain: 1.6, echo: 0.8, voice: 'heavy', speed: 0.88 },
+  derringer: { gain: 0.95, echo: 0.35, voice: 'derringer', speed: 1.08 },
+  rifle: { gain: 1.45, echo: 1.05, voice: 'rifle', speed: 1 },
+  shotgun: { gain: 1.65, echo: 0.75, voice: 'shotgun', speed: 1 },
+  blunderbuss: { gain: 1.85, echo: 0.9, voice: 'shotgun', speed: 0.72 },
+  sharps: { gain: 1.85, echo: 1.2, voice: 'rifle', speed: 0.7 },
 };
 /** Different renders of the same shot, so that a series does not sound like a machine. */
 const TAKES = 3;
 
-/** All sound is synthesised, so there are no audio files to load or license. */
+/**
+ * Recordings where there are any, and synthesis for everything else, for what changes with every use,
+ * and for the first moments, while the files are still on their way.
+ */
 export class AudioSystem {
   #ctx: AudioContext | null = null;
   #buses!: Record<Bus, GainNode>;
@@ -72,6 +81,9 @@ export class AudioSystem {
   #bar = 0;
   #plucks = new Map<number, AudioBuffer>();
   #timer = 0;
+  #samples: Samples | null = null;
+  /** Loose sand in the desert towns, packed earth in the others. */
+  ground: 'sand' | 'earth' = 'sand';
   /** Where the sound being made comes from. Null is inside the head of the listener. */
   #where: { x: number; y: number; z: number; reach: number } | null = null;
 
@@ -83,6 +95,7 @@ export class AudioSystem {
     }
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     this.#ctx = ctx;
+    this.#samples = new Samples(ctx);
     const master = ctx.createDynamicsCompressor();
     master.threshold.value = -10;
     master.ratio.value = 5;
@@ -123,6 +136,7 @@ export class AudioSystem {
     this.#buses.music.connect(musicSend).connect(this.#reverb);
 
     this.#startWind();
+    this.#startDesert();
     this.#timer = window.setInterval(() => this.#schedule(), 200);
     const track = this.#track;
     this.#track = null;
@@ -142,7 +156,7 @@ export class AudioSystem {
   #envelope(peak: number, attack: number, decay: number, at: number): GainNode {
     const g = this.#ctx!.createGain();
     g.gain.setValueAtTime(0.0001, at);
-    g.gain.exponentialRampToValueAtTime(peak, at + attack);
+    g.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), at + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay);
     return g;
   }
@@ -194,6 +208,46 @@ export class AudioSystem {
     listener.forwardX.value = forward.x;
     listener.forwardY.value = forward.y;
     listener.forwardZ.value = forward.z;
+  }
+
+  /** Plays a recording, and tells whether there was one. */
+  #play(
+    id: SampleId,
+    o: {
+      gain?: number;
+      speed?: number;
+      wet?: number;
+      at?: number;
+      vary?: number;
+      air?: number;
+      seconds?: number;
+    } = {},
+  ): boolean {
+    const ctx = this.#ctx;
+    const sample = this.#samples?.pick(id);
+    if (!ctx || !sample) return false;
+    const { gain = 1, speed = 1, wet = 0, vary = 0.06, air, seconds } = o;
+    const at = o.at ?? ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = sample.buffer;
+    source.playbackRate.value = speed * (1 + (Math.random() - 0.5) * 2 * vary);
+    const g = ctx.createGain();
+    g.gain.value = gain * sample.level;
+    if (air) {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.value = 0.3;
+      filter.frequency.value = air;
+      source.connect(filter).connect(g);
+    } else source.connect(g);
+    this.#out(g, wet);
+    source.start(at, sample.start);
+    if (seconds) {
+      g.gain.setValueAtTime(gain * sample.level, at + seconds * 0.6);
+      g.gain.linearRampToValueAtTime(0, at + seconds);
+      source.stop(at + seconds);
+    }
+    return true;
   }
 
   #hiss(o: {
@@ -254,6 +308,10 @@ export class AudioSystem {
 
   gunshot(own: boolean, heavy = false): void {
     const k = own ? 1 : 0.75;
+    if (this.#play(heavy ? 'heavy' : 'revolver', { gain: 1.1 * k, wet: 0.9, speed: heavy ? 0.9 : 1 })) {
+      this.#tone({ peak: 0.9 * k, decay: 0.17, from: heavy ? 135 : 165, to: 42, wet: 0.3 });
+      return;
+    }
     const pan = own ? 0.12 : -0.05;
     this.#hiss({ peak: 1.5 * k, decay: 0.05, type: 'highpass', from: 1800, wet: 0.5, pan });
     this.#hiss({
@@ -315,13 +373,16 @@ export class AudioSystem {
 
   /** Report of a gun of the Outlaw mode. */
   report(gun: GunId, distance: number): void {
-    const { gain, echo } = REPORTS[gun];
-    this.#playShot(gun, gain, echo, distance);
+    const { gain, echo, voice, speed } = REPORTS[gun];
+    const at = this.#in(distance / 343);
+    const air = 700 + 19_000 * Math.exp(-distance / 24);
+    const recorded = this.#play(voice, { gain: gain * 0.62, speed, wet: echo * 0.5, at, air, vary: 0.03 });
+    this.#playShot(gun, gain * (recorded ? 0.5 : 1), echo, distance);
   }
 
   /** What the hands do after a shot: a hammer, a lever or a pair of locks. */
   cycle(gun: GunId): void {
-    if (gun === 'rifle') {
+    if (gun === 'rifle' || gun === 'sharps') {
       this.#rattle(0, 1300, 0.34);
       this.#rattle(0.08, 900, 0.3);
       this.#rattle(0.27, 1700, 0.42);
@@ -339,6 +400,12 @@ export class AudioSystem {
 
   /** One round, or a whole load, going into its place. */
   load(gun: GunId): void {
+    const speed = { shotgun: 0.86, blunderbuss: 0.7, sharps: 0.78, heavy: 0.92 }[gun as string] ?? 1.05;
+    if (this.#play('reload', { gain: 0.42, speed, vary: 0.04 })) {
+      if (gun === 'blunderbuss')
+        this.#tone({ at: this.#in(0.35), peak: 0.4, decay: 0.09, from: 210, to: 120 });
+      return;
+    }
     if (gun === 'shotgun') {
       this.#tone({ peak: 0.3, decay: 0.07, from: 320, to: 190 });
       this.#tone({ at: this.#in(0.11), peak: 0.3, decay: 0.07, from: 350, to: 200 });
@@ -365,7 +432,10 @@ export class AudioSystem {
   }
 
   explosion(distance: number): void {
-    this.#playShot('dynamite', 2.6, 1.2, distance);
+    const at = this.#in(distance / 343);
+    const air = 900 + 19_000 * Math.exp(-distance / 40);
+    const recorded = this.#play('explosion', { gain: 1.7, wet: 0.8, at, air, speed: 0.92 });
+    this.#playShot('dynamite', recorded ? 1.7 : 2.6, 1.2, distance);
   }
 
   /** A match on the fuse. */
@@ -380,7 +450,93 @@ export class AudioSystem {
 
   /** Something thrown through the air. */
   swish(): void {
+    if (this.#play('whoosh', { gain: 0.35, speed: 0.75 })) return;
     this.#hiss({ peak: 0.3, attack: 0.07, decay: 0.12, from: 700, to: 2100, q: 1.2 });
+  }
+
+  /** A blade through the air: the bigger, the lower. */
+  swing(blade: MeleeId): void {
+    const [gain, speed] = (
+      {
+        switchblade: [0.32, 1.35],
+        butterfly: [0.34, 1.28],
+        knife: [0.4, 1.1],
+        machete: [0.55, 0.82],
+        axe: [0.65, 0.62],
+      } as const
+    )[blade];
+    if (!this.#play('whoosh', { gain, speed }))
+      this.#hiss({ peak: gain, attack: 0.05, decay: 0.12, from: 900 * speed, to: 2600 * speed, q: 1.3 });
+  }
+
+  /** A blade that somebody plays with, only for their own ears. */
+  flourish(cue: FlourishCue, blade: MeleeId): void {
+    const heavy = blade === 'axe' || blade === 'machete';
+    if (cue === 'show') {
+      this.leather();
+      if (blade !== 'axe')
+        this.#tone({ peak: 0.025, decay: 0.35, from: heavy ? 2900 : 4300, type: 'triangle' });
+    } else if (cue === 'spin') {
+      const speed = (heavy ? 0.7 : 1.3) * (0.94 + Math.random() * 0.12);
+      if (!this.#play('whoosh', { gain: 0.2, speed }))
+        this.#hiss({ peak: 0.2, attack: 0.05, decay: 0.12, from: 900, to: 2200, q: 1.3 });
+    } else if (cue === 'catch') {
+      this.leather();
+      this.#tone({ peak: heavy ? 0.3 : 0.16, decay: 0.05, from: heavy ? 170 : 260, to: 110 });
+      // It rings for a moment in the hand.
+      for (const [k, peak] of [
+        [1, 0.035],
+        [1.5, 0.022],
+        [2.76, 0.012],
+      ] as const)
+        this.#tone({ peak, decay: 0.55, from: (heavy ? 1480 : 2350) * k, type: 'triangle', wet: 0.4 });
+    } else if (cue === 'clack') {
+      // Two handles that meet, one right after the other, and a short ring. Never the same twice.
+      const k = 0.95 + Math.random() * 0.1;
+      this.click(0, 3300 * k, 0.4);
+      this.click(0.028, 2300 * k, 0.28);
+      this.#tone({ peak: 0.05, decay: 0.16, from: 3150 * k, type: 'triangle' });
+      this.#tone({ peak: 0.028, decay: 0.24, from: 5080 * k, type: 'triangle', wet: 0.3 });
+    } else this.click(0, cue === 'open' ? 3100 : 1900, cue === 'open' ? 0.45 : 0.3);
+  }
+
+  /** Steel leaving its sheath. */
+  unsheathe(): void {
+    this.#hiss({ peak: 0.16, attack: 0.09, decay: 0.1, from: 2600, to: 7200, q: 3 });
+    this.#tone({ at: this.#in(0.13), peak: 0.05, decay: 0.4, from: 4300, to: 4200, type: 'triangle' });
+  }
+
+  /** A blade that finds somebody. */
+  cut(deep: boolean): void {
+    this.impact(true);
+    this.#hiss({
+      peak: 0.6,
+      attack: 0.01,
+      decay: deep ? 0.22 : 0.1,
+      type: 'lowpass',
+      from: 2600,
+      to: 320,
+      q: 3,
+    });
+    // And the way out.
+    if (deep)
+      this.#hiss({
+        at: this.#in(0.42),
+        peak: 0.4,
+        attack: 0.06,
+        decay: 0.14,
+        type: 'lowpass',
+        from: 500,
+        to: 1900,
+        q: 3,
+      });
+  }
+
+  /** A blade against the scenery. */
+  chop(surface: Surface): void {
+    this.strike(surface, false);
+    if (surface === 'metal' || surface === 'stone')
+      this.#tone({ peak: 0.2, decay: 0.3, from: 3100, to: 2900, type: 'triangle', wet: 0.3 });
   }
 
   /** One step or a landing, on what is under the foot. */
@@ -392,6 +548,17 @@ export class AudioSystem {
       if (Math.random() < 0.06) this.creak(0.12);
     } else if (surface === 'stone' || surface === 'metal') {
       this.#hiss({ peak: peak * 0.8, decay: 0.045, from: 2100, to: 1100, q: 1.2 });
+    } else if (
+      surface === 'dirt' &&
+      this.#play('sand', {
+        gain: 0.62 * weight * (this.ground === 'sand' ? 1 : 0.4),
+        speed: this.ground === 'sand' ? 1 : 0.8,
+        vary: 0.12,
+      })
+    ) {
+      // Packed earth answers with a knock, and sand hardly does.
+      const knock = this.ground === 'sand' ? 0.3 : 1;
+      this.#tone({ peak: peak * knock, decay: 0.06, from: 105 + Math.random() * 25, to: 55 });
     } else {
       this.#hiss({
         peak,
@@ -405,8 +572,10 @@ export class AudioSystem {
     if (Math.random() < 0.4) this.#tone({ peak: 0.012 * weight, decay: 0.1, from: 5400 });
   }
 
-  /** Bullet meeting the scenery. */
-  strike(surface: Surface): void {
+  /** Bullet meeting the scenery. Off something hard it goes on singing somewhere else. */
+  strike(surface: Surface, ricochet = true): void {
+    if (ricochet && (surface === 'metal' || (surface === 'stone' && Math.random() < 0.6))) this.#ricochet();
+    if (surface === 'glass') return this.glass(0.5);
     if (surface === 'metal') {
       this.#tone({
         peak: 0.35,
@@ -422,7 +591,36 @@ export class AudioSystem {
     } else if (surface === 'wood') {
       this.#tone({ peak: 0.5, decay: 0.06, from: 260, to: 120 });
       this.#hiss({ peak: 0.45, decay: 0.06, from: 1500, to: 600, q: 1.4 });
-    } else this.impact(false);
+    } else if (!this.#play('scenery', { gain: 0.45, wet: 0.2 })) this.impact(false);
+  }
+
+  #ricochet(): void {
+    const from = 2300 + Math.random() * 1700;
+    const decay = 0.32 + Math.random() * 0.3;
+    this.#tone({ peak: 0.13, attack: 0.012, decay, from, to: from * 0.38, type: 'sawtooth', wet: 0.7 });
+    this.#hiss({ peak: 0.3, attack: 0.012, decay, from: from * 1.2, to: from * 0.45, q: 9, wet: 0.6 });
+  }
+
+  /** A pane, or what a bullet leaves of it. */
+  glass(gain = 1): void {
+    if (this.#play('glass', { gain: 0.8 * gain, wet: 0.25 })) return;
+    for (let i = 0; i < 9; i++)
+      this.#tone({
+        at: this.#in(i * 0.03 + Math.random() * 0.03),
+        peak: 0.12 * gain,
+        decay: 0.12,
+        from: 2600 + Math.random() * 4200,
+        type: 'triangle',
+      });
+    this.#hiss({ peak: 0.5 * gain, decay: 0.16, type: 'highpass', from: 3600 });
+  }
+
+  /** Boards that give way all at once. */
+  shatter(): void {
+    this.#tone({ peak: 0.7, decay: 0.12, from: 190, to: 70 });
+    this.#hiss({ peak: 0.8, decay: 0.22, from: 1700, to: 380, q: 0.8, wet: 0.2 });
+    for (let i = 0; i < 4; i++)
+      this.click(0.06 + i * 0.055 + Math.random() * 0.03, 500 + Math.random() * 500, 0.35);
   }
 
   /** A hand on the latch, and hinges that start to turn. */
@@ -471,8 +669,9 @@ export class AudioSystem {
     }
   }
 
-  pickup(kind: 'weapon' | 'ammo' | 'bandage'): void {
-    if (kind === 'weapon') this.leather();
+  pickup(kind: LootKind): void {
+    if (kind === 'weapon' || kind === 'dynamite') this.leather();
+    else if (kind === 'ammo' && this.#play('ammo', { gain: 0.7 })) return;
     else if (kind === 'ammo') for (let i = 0; i < 5; i++) this.click(i * 0.045, 2900 + (i % 3) * 500, 0.2);
     else this.bandage();
   }
@@ -496,18 +695,135 @@ export class AudioSystem {
       });
   }
 
+  /** Whoever is hit complains. `deep` is a lower voice. */
+  pain(speed: number, gain = 0.5): void {
+    this.#play('pain', { gain, speed, vary: 0.05 });
+  }
+
+  /** The trigger of a gun with nothing in it. */
+  dry(): void {
+    if (!this.#play('dry', { gain: 0.5 })) this.click(0, 1100, 0.4);
+  }
+
+  /** Out of breath: one time in or out. */
+  breath(out: boolean, level: number): void {
+    this.#hiss({
+      peak: 0.17 * level,
+      attack: out ? 0.08 : 0.2,
+      decay: out ? 0.42 : 0.2,
+      from: out ? 1100 : 1700,
+      to: out ? 520 : 2300,
+      q: 0.9,
+    });
+  }
+
+  /** Feet leaving the ground: cloth and a push. */
+  jump(): void {
+    this.cloth();
+    this.breath(true, 0.7);
+  }
+
+  /** The town is told that something is on its way. */
+  announce(): void {
+    if (!this.#ctx) return;
+    for (const [d, n] of [
+      [0, 74],
+      [0.16, 74],
+      [0.32, 81],
+    ] as const)
+      for (const k of [1, 2.01, 2.98])
+        this.#tone({
+          at: this.#in(d),
+          peak: 0.16 / k,
+          attack: 0.02,
+          decay: d === 0.32 ? 0.7 : 0.13,
+          from: midi(n) * k,
+          type: 'triangle',
+          wet: 0.6,
+        });
+  }
+
+  /** Somebody has a price on their head now: two low strings. */
+  wanted(): void {
+    if (!this.#ctx) return;
+    const at = this.#ctx.currentTime;
+    this.#pluck(38, at, 0.6, this.#buses.effects);
+    this.#pluck(39, at + 0.2, 0.5, this.#buses.effects);
+    this.#pluck(38, at + 0.42, 0.6, this.#buses.effects);
+  }
+
+  /** A lid that gives in. `turn` is one more pull at it. */
+  pry(): void {
+    this.creak(0.22);
+    this.#tone({ peak: 0.25, decay: 0.05, from: 240, to: 130 });
+  }
+
+  /** Buttons of the menus. */
+  button(): void {
+    this.#tone({ peak: 0.16, decay: 0.045, from: 290, to: 170, type: 'triangle' });
+    this.#hiss({ peak: 0.09, decay: 0.02, from: 2400, q: 3 });
+  }
+
   hurt(): void {
     this.#tone({ peak: 0.8, decay: 0.14, from: 120, to: 52 });
     this.#hiss({ peak: 0.4, decay: 0.08, type: 'lowpass', from: 900, to: 250 });
   }
 
-  /** A cicada, a bird or a loose board somewhere in the town. */
+  /** A horse that is bored, or not: a snort, and sometimes the whole of it. */
+  horse(): void {
+    if (!this.#ctx) return;
+    const at = this.#ctx.currentTime;
+    if (Math.random() < 0.45) {
+      for (let i = 0; i < 11; i++)
+        this.#hiss({
+          at: at + i * 0.036,
+          peak: 0.2 * (1 - i / 13),
+          attack: 0.006,
+          decay: 0.026,
+          type: 'lowpass',
+          from: 850,
+          to: 420,
+          q: 2,
+        });
+      return;
+    }
+    // The neigh is one falling note that trembles more and more.
+    const steps = 26;
+    for (let i = 0; i < steps; i++) {
+      const k = i / steps;
+      const pitch = (1250 - 760 * k) * (1 + (i % 2 ? 0.09 : -0.07) * (0.4 + k));
+      const peak = 0.1 * Math.sin(Math.min(1, k * 5) * (Math.PI / 2)) * (1 - k * 0.75);
+      this.#tone({
+        at: at + i * 0.043,
+        peak,
+        attack: 0.012,
+        decay: 0.05,
+        from: pitch,
+        to: pitch * 0.93,
+        type: 'sawtooth',
+        wet: 0.5,
+      });
+      this.#tone({
+        at: at + i * 0.043,
+        peak: peak * 0.6,
+        attack: 0.012,
+        decay: 0.05,
+        from: pitch * 1.5,
+        type: 'triangle',
+      });
+    }
+  }
+
+  /** A crow, cattle far away, a cicada, a bird or a loose board somewhere in the town. */
   wilderness(): void {
     if (!this.#ctx) return;
     const at = this.#ctx.currentTime;
     const kind = Math.random();
-    if (kind < 0.4) this.creak(0.14);
-    else if (kind < 0.75) {
+    if (kind < 0.3 && this.#play('crow', { gain: 0.3, wet: 0.5 })) return;
+    if (kind < 0.4 && this.#play('crows', { gain: 0.26, wet: 0.4, vary: 0.02 })) return;
+    if (kind < 0.5 && this.#play('cattle', { gain: 0.2, wet: 0.9, speed: 0.8, air: 1500 })) return;
+    if (kind < 0.62) this.creak(0.14);
+    else if (kind < 0.8) {
       for (let i = 0; i < 16; i++)
         this.#hiss({ at: at + i * 0.055, peak: 0.035, attack: 0.01, decay: 0.03, from: 5600, q: 14 });
     } else {
@@ -542,6 +858,7 @@ export class AudioSystem {
 
   impact(onBody: boolean): void {
     if (onBody) {
+      if (this.#play('body', { gain: 0.9 })) return;
       this.#tone({ peak: 0.7, decay: 0.12, from: 150, to: 60 });
       this.#hiss({ peak: 0.5, decay: 0.09, type: 'lowpass', from: 1100, to: 300 });
     } else {
@@ -684,6 +1001,22 @@ export class AudioSystem {
       source.start(0, frequency / 400);
       lfo.start();
     }
+  }
+
+  /** The recorded desert goes over the wind as soon as it has arrived. */
+  #startDesert(tries = 0): void {
+    const ctx = this.#ctx;
+    if (!ctx || tries > 60) return;
+    const sample = this.#samples?.pick('desert');
+    if (!sample) return void setTimeout(() => this.#startDesert(tries + 1), 500);
+    const source = ctx.createBufferSource();
+    source.buffer = sample.buffer;
+    source.loop = true;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, ctx.currentTime);
+    g.gain.linearRampToValueAtTime(0.4 * sample.level, ctx.currentTime + 4);
+    source.connect(g).connect(this.#buses.ambience);
+    source.start();
   }
 
   setMusic(track: MusicTrack): void {

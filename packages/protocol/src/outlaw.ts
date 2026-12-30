@@ -2,8 +2,11 @@ import {
   BOT_LEVELS,
   CHARACTER_IDS,
   GUN_IDS,
+  MELEE_IDS,
   OUTLAW_LIMITS,
+  MAP_SIZES,
   OUTLAW_MAP_IDS,
+  ROOM_SIZES,
   OUTLAW_MODES,
 } from '@dead-noon/shared-types';
 import { z } from 'zod';
@@ -24,7 +27,7 @@ export const outlawInputSchema = z.strictObject({
     .array(
       z.tuple([
         z.int().positive(),
-        z.int().min(0).max(131_071),
+        z.int().min(0).max(262_143),
         z.number().min(-3.15).max(3.15),
         z.number().min(-1.56).max(1.56),
       ]),
@@ -39,20 +42,24 @@ export const OUTLAW_SETTINGS = 'SETTINGS';
 export const outlawSettingsSchema = z.strictObject({
   mode: z.enum(OUTLAW_MODES),
   map: z.enum(OUTLAW_MAP_IDS),
+  size: z.enum(MAP_SIZES),
+  players: z.literal(ROOM_SIZES),
   rounds: within(OUTLAW_LIMITS.rounds).refine((n) => n % 2 === 1, 'must be odd'),
-  killLimit: within(OUTLAW_LIMITS.killLimit),
+  pointLimit: within(OUTLAW_LIMITS.pointLimit),
   minutes: within(OUTLAW_LIMITS.minutes),
 });
 export const OUTLAW_TEAM = 'TEAM';
 export const outlawTeamSchema = z.strictObject({ team: z.union([z.literal(1), z.literal(2)]) });
-/** Gun of the next life. */
+/** Gun or blade of the next life. */
 export const OUTLAW_GUN = 'GUN';
-export const outlawGunSchema = z.strictObject({ gun: z.enum(GUN_IDS) });
-/** The host fills the town: a level brings a bot in, and an id sends it away. */
+export const outlawGunSchema = z.strictObject({ gun: z.enum([...GUN_IDS, ...MELEE_IDS]) });
+/** The host brings in a player that the server moves. */
 export const OUTLAW_BOT = 'BOT';
-export const outlawBotSchema = z.union([
-  z.strictObject({ level: z.enum(BOT_LEVELS) }),
-  z.strictObject({ remove: z.string().max(40) }),
-]);
+export const outlawBotSchema = z.strictObject({ level: z.enum(BOT_LEVELS) });
+/** The host sends somebody away, be it a person or a bot. */
+export const OUTLAW_KICK = 'KICK';
+export const outlawKickSchema = z.strictObject({ id: z.string().max(40) });
+/** Code with which the server closes the connection of who was sent away. */
+export const KICKED = 4410;
 export const outlawReadySchema = z.strictObject({ ready: z.boolean() });
 export const outlawCharacterSchema = z.strictObject({ character: z.enum(CHARACTER_IDS) });

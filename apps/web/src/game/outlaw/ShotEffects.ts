@@ -1,4 +1,4 @@
-import type { GunId, Impact } from '@dead-noon/shared-types';
+import type { GunId, Impact, Point, Surface } from '@dead-noon/shared-types';
 import * as THREE from 'three';
 import { Effects } from '../effects/Effects.ts';
 
@@ -13,6 +13,7 @@ const SMOKE: Record<GunId, number> = {
   rifle: 1.2,
   shotgun: 1.8,
   blunderbuss: 3,
+  sharps: 2.6,
 };
 const DEBRIS = {
   dirt: { color: '#d8ae7c', count: 14, size: 0.13, speed: 2.4 },
@@ -20,7 +21,9 @@ const DEBRIS = {
   stone: { color: '#c9bda6', count: 10, size: 0.08, speed: 2.8 },
   metal: { color: '#ffce7a', count: 7, size: 0.02, speed: 6 },
   hay: { color: '#dcb963', count: 10, size: 0.07, speed: 1.6 },
-} as const;
+  cloth: { color: '#cdbd9c', count: 8, size: 0.05, speed: 1.5 },
+  glass: { color: '#e4f4f6', count: 9, size: 0.035, speed: 3.4 },
+} as const satisfies Record<Surface, object>;
 const up = new THREE.Vector3(0, 1, 0);
 
 /** Soft disc of light. */
@@ -152,11 +155,11 @@ export class ShotEffects extends THREE.Group {
     t.age = 0;
   }
 
-  /** `normal` is the way out of the surface. */
-  impact({ at, surface }: Impact, normal: THREE.Vector3, incoming: THREE.Vector3): void {
+  impact({ at, surface, normal: out }: Impact, incoming: THREE.Vector3): void {
     const p = new THREE.Vector3(...at);
     if (surface === 'none') return;
     if (surface === 'body') return this.effects.impactBody(p, incoming);
+    const normal = out ? new THREE.Vector3(...out) : up;
     const { color, count, size, speed } = DEBRIS[surface];
     this.effects.burst(p, normal, {
       count,
@@ -170,7 +173,7 @@ export class ShotEffects extends THREE.Group {
       opacity: surface === 'metal' ? 1 : 0.7,
       glow: surface === 'metal',
     });
-    if (surface === 'dirt') return;
+    if (surface === 'dirt' || surface === 'glass') return;
     const i = this.#cursor++ % MARKS;
     this.#markBase[i]!.compose(
       p.addScaledVector(normal, 0.024),
@@ -180,6 +183,35 @@ export class ShotEffects extends THREE.Group {
     this.#marks.setMatrixAt(i, this.#markBase[i]!);
     this.#marks.instanceMatrix.needsUpdate = true;
     this.#markAge[i] = 0;
+  }
+
+  /** An object that falls apart, and takes the bullet holes that it had. */
+  shatter(min: Point, max: Point, surface: Surface): void {
+    const { color } = DEBRIS[surface];
+    const at = new THREE.Vector3(...min).add(new THREE.Vector3(...max)).multiplyScalar(0.5);
+    const glass = surface === 'glass';
+    const size = glass ? 0.7 : Math.cbrt((max[0] - min[0]) * (max[1] - min[1]) * (max[2] - min[2]));
+    for (const [count, grain, speed] of [
+      [26, 0.16, 3.4],
+      [40, 0.06, 4.6],
+    ] as const)
+      this.effects.burst(at, up, {
+        count,
+        color,
+        speed: speed * Math.sqrt(size),
+        spread: 1,
+        size: glass ? grain * 0.45 : grain,
+        grow: 0,
+        life: 1,
+        gravity: 9,
+        opacity: 1,
+      });
+    if (!glass) this.scuff(at.clone().setY(min[1] + 0.1), 1.2);
+    const p = new THREE.Vector3();
+    const box = new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)).expandByScalar(0.08);
+    for (let i = 0; i < MARKS; i++)
+      if (box.containsPoint(p.setFromMatrixPosition(this.#markBase[i]!)))
+        this.#markAge[i] = MARK_SECONDS - 1e-6;
   }
 
   /** Dynamite. `floor` is the height of the ground under it. */
@@ -299,6 +331,22 @@ export class ShotEffects extends THREE.Group {
   }
 
   /** Dust under a roll or a hard landing. */
+  /** Red smoke that marks a place for the whole town. */
+  signal(at: THREE.Vector3): void {
+    this.effects.burst(at, up, {
+      count: 2,
+      color: '#c2311f',
+      speed: 2.6,
+      spread: 0.2,
+      size: 0.35,
+      grow: 0.75,
+      life: 2.6,
+      gravity: -0.35,
+      drag: 0.5,
+      opacity: 0.5,
+    });
+  }
+
   scuff(at: THREE.Vector3, amount: number): void {
     this.effects.burst(at, up, {
       count: Math.round(16 * amount),
